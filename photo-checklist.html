@@ -55,16 +55,32 @@
   .page{display:none;} .page.on{display:block;}
   .hidden{display:none!important;}
 
+  /* 左欄是「會被蓋上什麼」，右欄是拍照當下才會動的兩個開關。
+     右欄用 flex 直排而不是絕對定位：絕對定位放得下一個元件，放兩個就得
+     自己算高度，字一長（長案場名）就會疊到。 */
   .now{border:2px solid var(--ink);border-radius:12px;background:var(--hazard);
-    padding:10px 14px;margin-bottom:10px;position:relative;padding-right:118px;}
-  /* 右上角的 AI 開關。戴手套也要按得到，所以整塊都是觸控區（44px 高），
-     文字跟底色一樣是深色系，不要在黃底上用灰字。 */
-  .now-ai{position:absolute;top:6px;right:8px;display:flex;align-items:center;
-    gap:6px;min-height:44px;padding:0 6px;cursor:pointer;user-select:none;}
+    padding:10px 14px;margin-bottom:10px;
+    display:flex;align-items:flex-start;gap:10px;}
+  .now-main{flex:1;min-width:0;}
+  .now-side{flex-shrink:0;width:136px;display:flex;flex-direction:column;gap:6px;}
+  /* 戴手套也要按得到，所以整塊都是觸控區，文字跟底色一樣是深色系，
+     不要在黃底上用灰字。 */
+  .now-ai{display:flex;align-items:center;justify-content:flex-end;
+    gap:6px;min-height:32px;cursor:pointer;user-select:none;}
   .now-ai input{width:22px;height:22px;accent-color:var(--ink);margin:0;}
   .now-ai span{font-size:13px;font-weight:800;color:#5a4a06;white-space:nowrap;}
   /* 關掉時整塊變淡，一眼看得出現在是關的 */
   .now-ai.off span{opacity:.55;}
+  /* 按住說話。放在黃色條裡，手不用往下找；高度 44px，戴手套按得到。 */
+  .now-mic{min-height:44px;padding:0 6px;font-family:var(--sans);
+    font-size:14px;font-weight:800;border:2px solid var(--ink);border-radius:9px;
+    background:#fff;color:var(--ink);cursor:pointer;white-space:nowrap;
+    user-select:none;-webkit-user-select:none;touch-action:none;}
+  .now-mic:disabled{opacity:.45;cursor:default;}
+  /* 錄音中：紅底＋脈動，一眼看得出麥克風還開著 */
+  .now-mic.rec{background:var(--danger);border-color:var(--danger);color:#fff;
+    animation:vnPulse 1s ease-in-out infinite;}
+  @keyframes vnPulse{50%{opacity:.72;}}
   .now-k{font-family:var(--mono);font-size:11px;font-weight:700;letter-spacing:.14em;color:#5a4a06;}
   .now-v{font-size:28px;font-weight:800;line-height:1.15;letter-spacing:-.02em;margin-top:1px;word-break:break-all;}
   .now-meta{font-size:12.5px;font-weight:700;color:#5a4a06;margin-top:3px;}
@@ -278,20 +294,12 @@
   .vn{margin-top:10px;border:2px solid var(--line);border-radius:12px;
     background:var(--panel);padding:10px;}
   .vn.on{border-color:var(--ink);}
-  .vn-row{display:flex;gap:8px;margin-bottom:8px;}
-  /* 按住說話的按鈕要夠大：戴手套、而且要「按住」而不是點一下 */
-  .vn-mic{flex:1;min-height:52px;font-family:var(--sans);font-size:16px;font-weight:800;
-    border:2px solid var(--ink);border-radius:10px;background:#fff;color:var(--ink);
-    cursor:pointer;user-select:none;-webkit-user-select:none;touch-action:none;}
-  .vn-mic:disabled{opacity:.45;cursor:default;}
-  /* 錄音中：紅底＋脈動，一眼看得出麥克風還開著 */
-  .vn-mic.rec{background:var(--danger);border-color:var(--danger);color:#fff;
-    animation:vnPulse 1s ease-in-out infinite;}
-  @keyframes vnPulse{50%{opacity:.72;}}
-  .vn-x{width:52px;min-height:52px;font-size:18px;font-weight:800;
+  /* 麥克風鈕在黃色條裡（見 .now-mic），這裡只剩文字欄和清除鈕 */
+  .vn-row{display:flex;gap:8px;align-items:stretch;}
+  .vn-x{flex-shrink:0;width:52px;min-height:48px;font-size:18px;font-weight:800;
     border:2px solid var(--line-strong);border-radius:10px;background:#fff;
     color:var(--ink-soft);cursor:pointer;}
-  .vn input{width:100%;font-family:var(--sans);font-size:15px;font-weight:600;
+  .vn input{flex:1;min-width:0;font-family:var(--sans);font-size:15px;font-weight:600;
     padding:10px;border:2px solid var(--line);border-radius:9px;background:#fff;
     color:var(--ink);}
   /* 說話當下的即時結果。還沒定稿，所以是灰斜體，跟輸入框裡的定稿分得開 */
@@ -350,16 +358,21 @@
       height:calc(100dvh - 52px);
     }
     #pShoot > .cam{grid-area:cam;aspect-ratio:auto;height:100%;min-height:0;}
-    #pShoot > .now{grid-area:now;margin:0;padding:6px 10px;padding-right:106px;}
+    #pShoot > .now{grid-area:now;margin:0;padding:6px 10px;gap:8px;}
     #pShoot > .now .now-k{font-size:10px;letter-spacing:.1em;}
     #pShoot > .now .now-v{font-size:20px;}
     #pShoot > .now .now-meta{font-size:11px;margin-top:1px;}
+    /* 橫拍高度吃緊，右欄整個壓扁；麥克風鈕仍保持 40px 以上按得到 */
+    #pShoot > .now .now-side{width:112px;gap:4px;}
+    #pShoot > .now .now-ai{min-height:26px;}
+    #pShoot > .now .now-ai span{font-size:12px;}
+    #pShoot > .now .now-ai input{width:19px;height:19px;}
+    #pShoot > .now .now-mic{min-height:40px;font-size:13px;}
     #pShoot > .shutter{grid-area:shutter;margin:0;padding:18px 10px;font-size:18px;}
     /* 橫拍高度很吃緊，備註整塊壓扁，說明文字收起來（直拍時才顯示） */
     #pShoot > .vn{grid-area:vn;margin:0;padding:6px;}
-    #pShoot > .vn .vn-row{gap:5px;margin-bottom:5px;}
-    #pShoot > .vn .vn-mic{min-height:40px;font-size:14px;}
-    #pShoot > .vn .vn-x{width:40px;min-height:40px;font-size:15px;}
+    #pShoot > .vn .vn-row{gap:5px;}
+    #pShoot > .vn .vn-x{width:40px;min-height:38px;font-size:15px;}
     #pShoot > .vn input{padding:7px 8px;font-size:13px;}
     /* 說明文字收起來，但說話當下的即時結果要留著——那是正在聽的唯一回饋。
        只在錄音時才佔位（平常掛著 hidden），所以不會一直壓縮項目按鈕。 */
@@ -416,16 +429,23 @@
       <button type="button" id="btnBrkCancel">取消這次定位</button>
     </div>
 
+    <!-- 黃色條＝「這一張會被蓋上什麼」。右欄放兩個拍照當下才會動的開關：
+         AI 自動選、按住說話。兩個都放這裡，手不用往下找。 -->
     <div class="now">
-      <!-- AI 開關放在這裡，是因為要開要關的時機都在拍照當下：辨識一直跳錯
-           就想立刻關掉，不該為了這件事跑去設定頁第 6 區再捲回來。
-           跟設定頁那個是同一個設定，改哪邊都一樣。 -->
-      <label class="now-ai" id="nowAiWrap">
-        <input id="nowAi" type="checkbox"><span>AI 自動選</span>
-      </label>
-      <div class="now-k">浮水印的檢查項目</div>
-      <div class="now-v" id="nowItem">—</div>
-      <div class="now-meta" id="nowMeta">—</div>
+      <div class="now-main">
+        <div class="now-k">浮水印的檢查項目</div>
+        <div class="now-v" id="nowItem">—</div>
+        <div class="now-meta" id="nowMeta">—</div>
+      </div>
+      <div class="now-side">
+        <!-- AI 開關放在這裡，是因為要開要關的時機都在拍照當下：辨識一直跳錯
+             就想立刻關掉，不該為了這件事跑去設定頁第 6 區再捲回來。
+             跟設定頁那個是同一個設定，改哪邊都一樣。 -->
+        <label class="now-ai" id="nowAiWrap">
+          <input id="nowAi" type="checkbox"><span>AI 自動選</span>
+        </label>
+        <button class="now-mic" id="vnMic" type="button">🎤 按住說話</button>
+      </div>
     </div>
 
     <div class="cam" id="camBox">
@@ -452,11 +472,10 @@
          落在一個可以改的輸入框裡，不是唸完就定案。打字也能用。 -->
     <div class="vn" id="vnBox">
       <div class="vn-row">
-        <button class="vn-mic" id="vnMic" type="button">🎤 按住說話</button>
+        <input id="vnText" type="text" maxlength="120"
+          placeholder="備註（會印在照片上，可以直接打字）" autocomplete="off">
         <button class="vn-x" id="vnClear" type="button" title="清掉備註">✕</button>
       </div>
-      <input id="vnText" type="text" maxlength="120"
-        placeholder="備註（會印在照片上，可以直接打字）" autocomplete="off">
       <div class="vn-live hidden" id="vnLive"></div>
       <p class="hint" id="vnHint"></p>
     </div>
@@ -2288,9 +2307,11 @@ function vnAppend(text){
   if(el.value.length>120) el.value=el.value.slice(0,120);
   renderVnState();
 }
+/* 訊息含排版標記，所以走 innerHTML；凡是插進來的外部字串（辨識失敗的
+   錯誤碼、例外訊息）一律先 esc()，不要讓它們帶標記進來。 */
 function vnHint(msg,cls){
   var el=$("vnHint");
-  el.textContent=msg||"";
+  el.innerHTML=msg||"";
   el.style.color=cls==="bad"?"var(--danger)":"";
 }
 function vnStop(){
@@ -2302,7 +2323,7 @@ function vnStart(){
   recGot=""; recErr="";
   try{
     srec=new SR();
-  }catch(e){ vnHint("麥克風開不起來："+errText(e),"bad"); return; }
+  }catch(e){ vnHint("麥克風開不起來："+esc(errText(e)),"bad"); return; }
   srec.lang="zh-TW";
   srec.continuous=true;
   srec.interimResults=true;
@@ -2324,7 +2345,7 @@ function vnStart(){
       ? "麥克風被拒絕。到手機的瀏覽器設定裡允許這個網站使用麥克風。"
       : e==="no-speech" ? "沒聽到聲音，再按住說一次。"
       : e==="network" ? "語音辨識需要連線，現在連不上。可以直接打字。"
-      : e==="aborted" ? "" : ("語音辨識出錯："+e);
+      : e==="aborted" ? "" : ("語音辨識出錯："+esc(e));
   };
   srec.onend=function(){
     recing=false;
@@ -2343,7 +2364,7 @@ function vnStart(){
   }
   recing=true;
   $("vnMic").classList.add("rec");
-  $("vnMic").textContent="● 正在聽…放開結束";
+  $("vnMic").textContent="● 正在聽…";
   vnHint("");
   renderVnState();
 }
@@ -2356,7 +2377,7 @@ function initVoiceNote(){
   if(!SR){
     mic.disabled=true;
     mic.textContent="🎤 不支援";
-    vnHint("這個瀏覽器不支援語音辨識，備註請直接打字。"+
+    vnHint("這個瀏覽器不支援語音辨識（黃色條的麥克風鈕已停用），備註請直接打字。"+
       "（iPhone 請用 Safari 開啟；語音辨識也需要網路連線。）");
     renderVnState();
     return;
@@ -2373,8 +2394,8 @@ function initVoiceNote(){
   });
   // 鍵盤／藍牙遙控器可能讓按鈕拿到 focus 後按空白鍵，那是「點一下」不是「按住」
   mic.addEventListener("click",function(ev){ ev.preventDefault(); });
-  vnHint("按住說話，放開就好。辨識結果會落在上面的欄位，可以改。"+
-    "<b>拍完這張就自動清掉</b>，下一張要備註再說一次。");
+  vnHint("上面黃色條的「按住說話」按住就開始聽，放開就好。辨識結果會落在"+
+    "這個欄位，可以直接改。<b>拍完這張就自動清掉</b>，下一張要備註再說一次。");
   renderVnState();
 }
 /* 拍完就清掉。備註是「這一張」的，不是接下來每一張的——
@@ -4498,10 +4519,14 @@ $("btnSaveSet").addEventListener("click",function(){
   S.area=$("sArea").value.trim(); S.work=$("sWork").value.trim();
   writeJSON(SET_KEY,S);
   renderPathPreview();
+  /* 黃色條要跟著更新。維運區域和維運內容都會被蓋進浮水印，而黃色條就是
+     「這張會被蓋上什麼」——改了設定卻還顯示舊案場，等於照著錯的資訊拍。
+     維運區域還決定上傳的資料夾，這一行停在舊值特別容易誤判。 */
+  renderNow();
   alert("已儲存。");
 });
 $("sArea").addEventListener("input",function(){
-  S.area=$("sArea").value.trim(); renderPathPreview();
+  S.area=$("sArea").value.trim(); renderPathPreview(); renderNow();
 });
 // 回饋是拍照當下的手感，勾了就立刻生效並存起來，不用再按一次儲存
 $("sVib").addEventListener("change",function(){

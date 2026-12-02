@@ -55,6 +55,52 @@ console.log('\n── 1. 備註欄在拍照頁，預設是空的 ──');
 {
   const { ctx, page, errors } = await open();
   ok('看得到按住說話的按鈕', await page.isVisible('#vnMic'));
+  /* 麥克風鈕在黃色條裡，跟 AI 開關同一欄。拍照當下才會動的東西都收在那裡，
+     手不用往下找。2026-12-02 之前它在快門下方。 */
+  ok('麥克風鈕在黃色條裡', await page.evaluate(() =>
+     !!document.querySelector('.now .now-side #vnMic')));
+  ok('跟 AI 開關在同一欄', await page.evaluate(() => {
+    const side = document.querySelector('.now-side');
+    return !!(side && side.contains(document.getElementById('nowAi'))
+                   && side.contains(document.getElementById('vnMic')));
+  }));
+  {
+    // boundingBox() 給的是 {x,y,width,height}，沒有 top/bottom
+    const m = await page.locator('#vnMic').boundingBox();
+    const a = await page.locator('#nowAiWrap').boundingBox();
+    const aiBottom = a.y + a.height;
+    console.log(`     AI y ${Math.round(a.y)}–${Math.round(aiBottom)}　麥克風 y ${Math.round(m.y)}–${Math.round(m.y + m.height)}　${Math.round(m.width)}×${Math.round(m.height)}`);
+    ok('麥克風在 AI 開關下面，沒有疊到', m.y >= aiBottom - 1,
+       JSON.stringify({ aiBottom: Math.round(aiBottom), micTop: Math.round(m.y) }));
+    ok('直拍時麥克風鈕夠大（≥ 44px）', m.height >= 44, String(m.height));
+  }
+  /* 長案場名不能跑到右欄底下——那一行要看得出現在在哪個案場。
+     注意一定要從設定頁真的改下去：_fill() 只填表單，不會重畫黃色條，
+     用它來設值的話這裡量到的還是舊案場，斷言就變成假的。 */
+  const LONG = '高雄三民國小-風雨球場屋頂型';
+  await page.click('.tab[data-p="pSet"]'); await page.waitForTimeout(250);
+  await page.fill('#sArea', LONG); await page.waitForTimeout(250);
+  await page.click('.tab[data-p="pShoot"]'); await page.waitForTimeout(300);
+
+  const shown = await page.textContent('#nowMeta');
+  console.log('     黃色條：' + shown.trim());
+  // 這一條本身就是個 bug 的迴歸測試：以前改了維運區域，黃色條還停在舊值
+  ok('改了維運區域，黃色條立刻跟著變', shown.indexOf(LONG) >= 0, shown);
+
+  const hit = await page.evaluate(() => {
+    const r = (s) => { const e = document.querySelector(s); const b = e.getBoundingClientRect();
+      return { left: Math.round(b.left), right: Math.round(b.right) }; };
+    return { meta: r('#nowMeta'), item: r('#nowItem'), side: r('.now-side') };
+  });
+  console.log('     ' + JSON.stringify(hit));
+  ok('長案場名沒有伸到右欄底下', hit.meta.right <= hit.side.left + 1, JSON.stringify(hit));
+  ok('項目名稱也沒有', hit.item.right <= hit.side.left + 1, JSON.stringify(hit));
+
+  // 提示文字裡的排版標記要真的變成粗體，不是把 <b> 印出來
+  const hint = await page.$eval('#vnHint', el => ({ html: el.innerHTML, text: el.textContent }));
+  ok('提示沒有把標籤當字面印出來', hint.text.indexOf('<b>') < 0, hint.text.slice(0, 70));
+  ok('提示的重點真的是粗體', /<b>/.test(hint.html), hint.html.slice(0, 70));
+
   ok('看得到備註輸入欄', await page.isVisible('#vnText'));
   ok('備註預設是空的', (await page.inputValue('#vnText')) === '');
   ok('清除鈕一開始是停用的', await page.isDisabled('#vnClear'));
@@ -408,8 +454,12 @@ console.log('\n── 12. 橫拍版面：所有東西都要收在一個畫面裡
 
   // 備註在橫拍要壓扁，但還能按
   const mic = await page.locator('#vnMic').boundingBox();
+  const nowB = await page.locator('.now').boundingBox();
   console.log(`     麥克風鈕 ${Math.round(mic.width)} × ${Math.round(mic.height)}`);
   ok('麥克風鈕還是按得到（高度 ≥ 38px）', mic.height >= 38, String(mic.height));
+  ok('麥克風鈕沒有溢出黃色條', (mic.y + mic.height) <= (nowB.y + nowB.height) + 1,
+     JSON.stringify({ micBottom: Math.round(mic.y + mic.height),
+                      nowBottom: Math.round(nowB.y + nowB.height) }));
   ok('橫拍時說明文字收起來', await page.isHidden('#vnHint'));
 
   // 閃光燈的錯誤訊息不能再跑到格線裡
