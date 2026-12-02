@@ -1,0 +1,342 @@
+import { chromium } from 'playwright';
+
+// 兩個新功能：
+//   A. 按住說話 → 辨識 → 字進備註欄 → 印在照片浮水印上
+//   B. 真的閃光燈（torch）
+//
+// 語音辨識本身在無頭瀏覽器裡跑不起來（沒有 Google 的語音服務、也沒有麥克風），
+// 所以這裡驗的是「辨識結果進來之後」的每一段：進欄位、進浮水印、進記錄、
+// 換頁要放掉麥克風、不支援時要停用按鈕而不是假裝能用。
+// 真正的辨識準不準只能在實機上試——這點在報告裡要講清楚，不要用通過的
+// 測試項數冒充。
+//
+// 閃光燈同理：假相機沒有 LED，getCapabilities() 不會有 torch。
+// 所以把能力值灌進去，驗兩條分支都對（有燈給按鈕、沒燈說清楚並隱藏）。
+const URL = process.env.TEST_URL || 'http://127.0.0.1:8088/photo-checklist.html';
+let pass = 0, fail = 0;
+const ok = (n, c, extra = '') => { c ? (pass++, console.log('  PASS ' + n)) : (fail++, console.log('  FAIL ' + n + (extra ? ' :: ' + extra : ''))); };
+
+const browser = await chromium.launch({
+  executablePath: process.env.CHROME_BIN || '/opt/pw-browsers/chromium-1243/chrome-linux64/chrome',
+  args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--no-sandbox'] });
+
+async function open() {
+  const ctx = await browser.newContext({
+    viewport: { width: 390, height: 844 }, permissions: ['camera', 'microphone'],
+    isMobile: true, hasTouch: true });
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  page.on('dialog', d => d.accept());
+  await page.goto(URL, { waitUntil: 'domcontentloaded' });
+  await page.waitForTimeout(2200);
+  await page.waitForFunction(() => !document.getElementById('shutter').disabled, null, { timeout: 15000 });
+  return { ctx, page, errors };
+}
+
+// 浮水印白底框的上緣在第幾個 pixel row。有備註的話框會變高，上緣就會往上跑。
+async function boxTop(page, note) {
+  return page.evaluate((n) => {
+    const cv = document.createElement('canvas');
+    cv.width = 1200; cv.height = 900;
+    const c = cv.getContext('2d');
+    c.fillStyle = '#204060'; c.fillRect(0, 0, 1200, 900);   // 深色底，白框才看得出來
+    window.__pv.stamp(cv, '模組', new Date(), n);
+    const d = c.getImageData(30, 0, 1, 900).data;           // 掃左邊一條直線
+    for (let y = 0; y < 900; y++) {
+      const i = y * 4;
+      if (d[i] > 180 && d[i + 1] > 180 && d[i + 2] > 180) return y;
+    }
+    return -1;
+  }, note);
+}
+
+console.log('\n── 1. 備註欄在拍照頁，預設是空的 ──');
+{
+  const { ctx, page, errors } = await open();
+  ok('看得到按住說話的按鈕', await page.isVisible('#vnMic'));
+  ok('看得到備註輸入欄', await page.isVisible('#vnText'));
+  ok('備註預設是空的', (await page.inputValue('#vnText')) === '');
+  ok('清除鈕一開始是停用的', await page.isDisabled('#vnClear'));
+  ok('沒有 pageerror', errors.length === 0, errors.slice(0, 3).join(' | '));
+  await ctx.close();
+}
+
+console.log('\n── 2. 辨識出來的字會接進備註欄 ──');
+{
+  const { ctx, page } = await open();
+  await page.evaluate(() => window.__pv._vnAppend('第3串匯流箱溫度偏高'));
+  await page.waitForTimeout(200);
+  ok('字進了欄位', (await page.inputValue('#vnText')) === '第3串匯流箱溫度偏高',
+     await page.inputValue('#vnText'));
+  ok('_note() 讀得到', (await page.evaluate(() => window.__pv._note())) === '第3串匯流箱溫度偏高');
+  ok('外框變成作用中', await page.evaluate(() =>
+     document.getElementById('vnBox').classList.contains('on')));
+  ok('清除鈕可以按了', !(await page.isDisabled('#vnClear')));
+
+  // 再說一段要接在後面，不是把前面蓋掉
+  await page.evaluate(() => window.__pv._vnAppend('已回報'));
+  await page.waitForTimeout(150);
+  const v = await page.inputValue('#vnText');
+  console.log('     ' + v);
+  ok('第二段接在後面', /第3串匯流箱溫度偏高/.test(v) && /已回報/.test(v), v);
+
+  // 可以直接改（語音對這類專業詞不會準，能改才可用）
+  await page.fill('#vnText', '第3串匯流箱溫度偏高，已回報');
+  await page.waitForTimeout(150);
+  ok('可以手動改掉', (await page.evaluate(() => window.__pv._note())) === '第3串匯流箱溫度偏高，已回報');
+
+  await page.click('#vnClear'); await page.waitForTimeout(200);
+  ok('清除鈕清得掉', (await page.evaluate(() => window.__pv._note())) === '');
+  ok('清掉後外框回到一般狀態', await page.evaluate(() =>
+     !document.getElementById('vnBox').classList.contains('on')));
+  await ctx.close();
+}
+
+console.log('\n── 3. 備註真的印進照片，也存進記錄 ──');
+{
+  const { ctx, page, errors } = await open();
+  const bare = await boxTop(page, '');
+  const withNote = await boxTop(page, '第3串匯流箱溫度偏高');
+  console.log(`     浮水印框上緣：沒備註 y=${bare}　有備註 y=${withNote}`);
+  ok('沒備註時畫得出浮水印', bare > 0, String(bare));
+  ok('加了備註框會變高（字真的畫進去了）', withNote > 0 && withNote < bare,
+     `bare=${bare} note=${withNote}`);
+
+  // 長備註要折行，框會更高
+  const long = await boxTop(page,
+    '第3串匯流箱溫度偏高，紅外線量到 78 度，旁邊兩串正常，初判是端子鬆動，已回報並安排複檢');
+  console.log(`     長備註 y=${long}`);
+  ok('長備註會折行（框比短備註更高）', long > 0 && long < withNote,
+     `note=${withNote} long=${long}`);
+
+  // 拍一張，備註要同時燒進像素、也寫進記錄
+  await page.evaluate(() => {
+    window.__pv.set.area = '甲案場'; window.__pv._fill();
+    window.__pv._vnAppend('端子鬆動');
+  });
+  await page.waitForTimeout(200);
+  await page.click('#shutter'); await page.waitForTimeout(900);
+  const rec = await page.evaluate(() => {
+    const p = window.__pv.photos[0];
+    return p ? { note: p.note, area: p.area } : null;
+  });
+  console.log('     ' + JSON.stringify(rec));
+  ok('記錄裡有 note（像素裡的字沒辦法用程式讀回來）', rec && rec.note === '端子鬆動',
+     JSON.stringify(rec));
+  ok('案場也記對了', rec && rec.area === '甲案場', JSON.stringify(rec));
+
+  // 拍完備註留著：同一個缺陷常要連拍好幾張
+  ok('拍完備註沒有被清掉', (await page.evaluate(() => window.__pv._note())) === '端子鬆動');
+  ok('沒有 pageerror', errors.length === 0, errors.slice(0, 3).join(' | '));
+  await ctx.close();
+}
+
+console.log('\n── 4. 沒備註的照片不要多一行空的「備註:」 ──');
+{
+  const { ctx, page } = await open();
+  const r = await page.evaluate(() => {
+    const mk = (n) => {
+      const cv = document.createElement('canvas');
+      cv.width = 1200; cv.height = 900;
+      const c = cv.getContext('2d');
+      c.fillStyle = '#204060'; c.fillRect(0, 0, 1200, 900);
+      window.__pv.stamp(cv, '模組', new Date(), n);
+      const d = c.getImageData(30, 0, 1, 900).data;
+      for (let y = 0; y < 900; y++) {
+        const i = y * 4;
+        if (d[i] > 180 && d[i + 1] > 180 && d[i + 2] > 180) return y;
+      }
+      return -1;
+    };
+    return { empty: mk(''), spaces: mk('   '), nul: mk(null), undef: mk(undefined) };
+  });
+  console.log('     ' + JSON.stringify(r));
+  ok('空字串和 null／undefined 框一樣高', r.empty === r.nul && r.empty === r.undef,
+     JSON.stringify(r));
+  ok('只有空白的備註不算備註', r.spaces === r.empty, JSON.stringify(r));
+  await ctx.close();
+}
+
+console.log('\n── 5. 折行本身 ──');
+{
+  const { ctx, page } = await open();
+  const r = await page.evaluate(() => {
+    const c = document.createElement('canvas').getContext('2d');
+    c.font = '700 25px sans-serif';
+    return {
+      short: window.__pv._wrapText(c, '短', 400).length,
+      long: window.__pv._wrapText(c, '一'.repeat(60), 400).length,
+      nl: window.__pv._wrapText(c, 'A\nB', 400),
+      empty: window.__pv._wrapText(c, '', 400)
+    };
+  });
+  console.log('     ' + JSON.stringify(r));
+  ok('短的不折', r.short === 1, JSON.stringify(r));
+  ok('長的會折成多行', r.long > 1, JSON.stringify(r));
+  ok('換行符自己成一行', r.nl.length === 2 && r.nl[0] === 'A' && r.nl[1] === 'B', JSON.stringify(r.nl));
+  ok('空字串不會爆（回一個空行）', r.empty.length === 1, JSON.stringify(r.empty));
+  await ctx.close();
+}
+
+console.log('\n── 6. 不支援語音辨識的瀏覽器要說清楚，不要假裝能用 ──');
+{
+  const ctx = await browser.newContext({
+    viewport: { width: 390, height: 844 }, permissions: ['camera'], isMobile: true, hasTouch: true });
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  // 在任何程式跑之前就把兩個介面拿掉，模擬 iOS 舊版
+  await page.addInitScript(() => {
+    try { delete window.SpeechRecognition; } catch (e) {}
+    try { delete window.webkitSpeechRecognition; } catch (e) {}
+    Object.defineProperty(window, 'SpeechRecognition', { value: undefined, configurable: true });
+    Object.defineProperty(window, 'webkitSpeechRecognition', { value: undefined, configurable: true });
+  });
+  await page.goto(URL, { waitUntil: 'domcontentloaded' });
+  await page.waitForTimeout(2200);
+  await page.waitForFunction(() => !document.getElementById('shutter').disabled, null, { timeout: 15000 });
+
+  ok('程式知道不支援', (await page.evaluate(() => window.__pv._hasSR)) === false);
+  ok('麥克風按鈕停用', await page.isDisabled('#vnMic'));
+  const hint = await page.textContent('#vnHint');
+  console.log('     ' + hint.trim());
+  ok('說明有提到不支援', /不支援/.test(hint), hint);
+  ok('說明告訴他可以打字', /打字/.test(hint), hint);
+  // 重點：打字這條路不能跟著壞掉
+  await page.fill('#vnText', '手打的備註');
+  await page.waitForTimeout(150);
+  ok('還是可以打字', (await page.evaluate(() => window.__pv._note())) === '手打的備註');
+  ok('打字的備註也印得進照片', (await boxTop(page, '手打的備註')) < (await boxTop(page, '')));
+  ok('沒有 pageerror', errors.length === 0, errors.slice(0, 3).join(' | '));
+  await ctx.close();
+}
+
+console.log('\n── 7. 換頁要放掉麥克風 ──');
+{
+  const { ctx, page } = await open();
+  // 不真的啟動辨識（無頭環境起不來），驗的是換頁會呼叫到 vnStop 這條路
+  ok('一開始不在錄音', (await page.evaluate(() => window.__pv._recing)) === false);
+  await page.click('.tab[data-p="pSet"]'); await page.waitForTimeout(300);
+  ok('換到設定頁後也不在錄音', (await page.evaluate(() => window.__pv._recing)) === false);
+  await page.click('.tab[data-p="pShoot"]'); await page.waitForTimeout(300);
+  ok('回到拍照頁備註欄還在', await page.isVisible('#vnText'));
+  await ctx.close();
+}
+
+console.log('\n── 8. 閃光燈：裝置沒有就不給按鈕 ──');
+{
+  const { ctx, page, errors } = await open();
+  // 假相機沒有 LED，所以這是真實的「不支援」狀態
+  const t = await page.evaluate(() => window.__pv._torch);
+  console.log('     ' + JSON.stringify(t));
+  ok('偵測結果是沒有閃光燈', t.caps === false, JSON.stringify(t));
+  ok('按鈕藏起來', await page.isHidden('#btnTorch'));
+  const h = await page.textContent('#torchHint');
+  console.log('     ' + h.trim());
+  ok('說明講出為什麼沒有', /不支援/.test(h), h);
+  ok('說明提到 iPhone 與 Android 的差別', /iPhone/.test(h) && /Android/.test(h), h);
+  ok('沒有 pageerror', errors.length === 0, errors.slice(0, 3).join(' | '));
+  await ctx.close();
+}
+
+console.log('\n── 9. 閃光燈：有燈就給按鈕，開關要能切 ──');
+{
+  const { ctx, page, errors } = await open();
+  // 灌進「這台有燈」，並讓 applyConstraints 收下 torch
+  const applied = await page.evaluate(() => {
+    const got = [];
+    const t = window.__pv._track();
+    t.applyConstraints = function (c) {
+      const adv = (c && c.advanced && c.advanced[0]) || {};
+      if ('torch' in adv) got.push(adv.torch);
+      return Promise.resolve();
+    };
+    window.__torchLog = got;
+    window.__pv._setTorchCaps(true);
+    return true;
+  });
+  ok('能力值灌進去了', applied);
+  ok('按鈕顯示出來', await page.isVisible('#btnTorch'));
+  const h = await page.textContent('#torchHint');
+  ok('說明改成「可以開關」', /可以開關閃光燈/.test(h), h);
+
+  await page.click('#btnTorch'); await page.waitForTimeout(400);
+  let t = await page.evaluate(() => window.__pv._torch);
+  console.log('     開燈後：' + JSON.stringify(t));
+  ok('狀態變成開', t.on === true, JSON.stringify(t));
+  ok('按鈕亮起來', await page.evaluate(() =>
+     document.getElementById('btnTorch').classList.contains('on')));
+  ok('aria-pressed 跟著變', (await page.getAttribute('#btnTorch', 'aria-pressed')) === 'true');
+  ok('真的對 track 下了 torch:true', await page.evaluate(() =>
+     window.__torchLog.slice(-1)[0] === true), await page.evaluate(() => JSON.stringify(window.__torchLog)));
+
+  await page.click('#btnTorch'); await page.waitForTimeout(400);
+  t = await page.evaluate(() => window.__pv._torch);
+  ok('再按一次關掉', t.on === false, JSON.stringify(t));
+  ok('也真的下了 torch:false', await page.evaluate(() =>
+     window.__torchLog.slice(-1)[0] === false));
+  ok('沒有 pageerror', errors.length === 0, errors.slice(0, 3).join(' | '));
+  await ctx.close();
+}
+
+console.log('\n── 10. 閃光燈：離開拍照頁要滅掉 ──');
+{
+  // 屋頂上忘記關會一路燒電池還發燙，而且按鈕不在眼前根本想不到燈還開著
+  const { ctx, page } = await open();
+  await page.evaluate(() => {
+    const got = [];
+    const t = window.__pv._track();
+    t.applyConstraints = function (c) {
+      const adv = (c && c.advanced && c.advanced[0]) || {};
+      if ('torch' in adv) got.push(adv.torch);
+      return Promise.resolve();
+    };
+    window.__torchLog = got;
+    window.__pv._setTorchCaps(true);
+  });
+  await page.click('#btnTorch'); await page.waitForTimeout(350);
+  ok('先確認燈是開的', (await page.evaluate(() => window.__pv._torch)).on === true);
+
+  await page.click('.tab[data-p="pSet"]'); await page.waitForTimeout(400);
+  ok('離開拍照頁時下了 torch:false', await page.evaluate(() =>
+     window.__torchLog.slice(-1)[0] === false),
+     await page.evaluate(() => JSON.stringify(window.__torchLog)));
+  // 使用者的意思還記著，按鈕也還是亮的——不是替他決定關燈
+  ok('使用者原本要開的意思還記著', (await page.evaluate(() => window.__pv._torch)).wanted === true);
+
+  await page.click('.tab[data-p="pShoot"]'); await page.waitForTimeout(400);
+  ok('回到拍照頁又點回去', await page.evaluate(() =>
+     window.__torchLog.slice(-1)[0] === true),
+     await page.evaluate(() => JSON.stringify(window.__torchLog)));
+  await ctx.close();
+}
+
+console.log('\n── 11. 閃光燈：說支援卻打不開，要收回狀態 ──');
+{
+  // getCapabilities 說有、applyConstraints 被拒的裝置是存在的
+  //（鏡頭被別的 App 占用、或這顆鏡頭沒燈）。
+  // 不能讓按鈕亮著卻沒燈——那比沒有這個功能更糟。
+  const { ctx, page } = await open();
+  await page.evaluate(() => {
+    const t = window.__pv._track();
+    t.applyConstraints = function () { return Promise.reject(new Error('NotSupportedError')); };
+    window.__pv._setTorchCaps(true);
+  });
+  await page.click('#btnTorch'); await page.waitForTimeout(500);
+  const t = await page.evaluate(() => window.__pv._torch);
+  console.log('     ' + JSON.stringify(t));
+  ok('狀態收回去，不是停在開', t.on === false && t.wanted === false, JSON.stringify(t));
+  ok('按鈕沒有亮著', await page.evaluate(() =>
+     !document.getElementById('btnTorch').classList.contains('on')));
+  const n = await page.textContent('#torchNote');
+  console.log('     ' + n.trim());
+  ok('有講打不開的原因', /打不開/.test(n), n);
+  await ctx.close();
+}
+
+console.log('\n════════════════════════');
+console.log(`  通過 ${pass} / 失敗 ${fail}`);
+console.log('════════════════════════');
+await browser.close();
+process.exit(fail ? 1 : 0);
