@@ -56,7 +56,15 @@
   .hidden{display:none!important;}
 
   .now{border:2px solid var(--ink);border-radius:12px;background:var(--hazard);
-    padding:10px 14px;margin-bottom:10px;}
+    padding:10px 14px;margin-bottom:10px;position:relative;padding-right:118px;}
+  /* 右上角的 AI 開關。戴手套也要按得到，所以整塊都是觸控區（44px 高），
+     文字跟底色一樣是深色系，不要在黃底上用灰字。 */
+  .now-ai{position:absolute;top:6px;right:8px;display:flex;align-items:center;
+    gap:6px;min-height:44px;padding:0 6px;cursor:pointer;user-select:none;}
+  .now-ai input{width:22px;height:22px;accent-color:var(--ink);margin:0;}
+  .now-ai span{font-size:13px;font-weight:800;color:#5a4a06;white-space:nowrap;}
+  /* 關掉時整塊變淡，一眼看得出現在是關的 */
+  .now-ai.off span{opacity:.55;}
   .now-k{font-family:var(--mono);font-size:11px;font-weight:700;letter-spacing:.14em;color:#5a4a06;}
   .now-v{font-size:28px;font-weight:800;line-height:1.15;letter-spacing:-.02em;margin-top:1px;word-break:break-all;}
   .now-meta{font-size:12.5px;font-weight:700;color:#5a4a06;margin-top:3px;}
@@ -84,6 +92,17 @@
   @media (orientation:landscape) and (max-height:600px){
     .zoombar{bottom:5px;padding:4px;gap:4px;}
     .zoombar button{min-width:40px;min-height:40px;font-size:13px;}
+  }
+  /* 閃光燈開關。放左上角，不跟右上的 AI 角標和下方的變焦列搶位置。
+     亮起來要非常明顯——忘記關會一路燒電池。 */
+  .torch{position:absolute;left:8px;top:8px;width:48px;height:48px;
+    border:2px solid rgba(255,255,255,.5);border-radius:999px;
+    background:rgba(0,0,0,.55);color:#fff;font-size:22px;line-height:1;
+    cursor:pointer;display:grid;place-items:center;}
+  .torch.on{background:var(--hazard);border-color:#fff;color:var(--ink);
+    box-shadow:0 0 0 4px rgba(244,194,13,.35);}
+  @media (orientation:landscape) and (max-height:600px){
+    .torch{width:42px;height:42px;font-size:19px;left:6px;top:6px;}
   }
   /* 拍照確認。原本是白色淡出，但烈日下螢幕本來就全亮，白蓋白幾乎沒有對比，
      現場根本看不到。改成先壓暗再收掉，並鑲一圈粗的警示色邊框——暗轉亮的
@@ -239,12 +258,41 @@
     white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
   .thumb .cap small{display:block;font-weight:400;color:var(--ink-soft);
     font-family:var(--mono);font-size:10px;}
+  /* 照片是哪個案場的。這決定它上傳到哪個資料夾，所以要看得見——
+     兩場離得近、照片混在一起的時候，這一行是唯一分得出來的依據。 */
+  .thumb .cap b{display:block;font-weight:800;font-size:10.5px;color:var(--green);
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .thumb .cap b.none{color:var(--danger);}
   .thumb .mark{position:absolute;top:5px;left:5px;width:21px;height:21px;border-radius:6px;
     border:2px solid var(--ink);background:#fff;display:grid;place-items:center;
     font-size:13px;font-weight:800;line-height:1;}
   .thumb.sel .mark{background:var(--ink);color:#fff;}
   .thumb .up{position:absolute;top:5px;right:5px;background:var(--green);color:#fff;
     font-size:10px;font-weight:800;padding:2px 5px;border-radius:5px;}
+
+  /* ── 語音備註 ── */
+  .vn{margin-top:10px;border:2px solid var(--line);border-radius:12px;
+    background:var(--panel);padding:10px;}
+  .vn.on{border-color:var(--ink);}
+  .vn-row{display:flex;gap:8px;margin-bottom:8px;}
+  /* 按住說話的按鈕要夠大：戴手套、而且要「按住」而不是點一下 */
+  .vn-mic{flex:1;min-height:52px;font-family:var(--sans);font-size:16px;font-weight:800;
+    border:2px solid var(--ink);border-radius:10px;background:#fff;color:var(--ink);
+    cursor:pointer;user-select:none;-webkit-user-select:none;touch-action:none;}
+  .vn-mic:disabled{opacity:.45;cursor:default;}
+  /* 錄音中：紅底＋脈動，一眼看得出麥克風還開著 */
+  .vn-mic.rec{background:var(--danger);border-color:var(--danger);color:#fff;
+    animation:vnPulse 1s ease-in-out infinite;}
+  @keyframes vnPulse{50%{opacity:.72;}}
+  .vn-x{width:52px;min-height:52px;font-size:18px;font-weight:800;
+    border:2px solid var(--line-strong);border-radius:10px;background:#fff;
+    color:var(--ink-soft);cursor:pointer;}
+  .vn input{width:100%;font-family:var(--sans);font-size:15px;font-weight:600;
+    padding:10px;border:2px solid var(--line);border-radius:9px;background:#fff;
+    color:var(--ink);}
+  /* 說話當下的即時結果。還沒定稿，所以是灰斜體，跟輸入框裡的定稿分得開 */
+  .vn-live{margin-top:6px;font-size:13px;font-style:italic;color:var(--ink-soft);
+    min-height:18px;}
 
   .field{margin-bottom:12px;} .field:last-child{margin-bottom:0;}
   .field label{display:block;font-size:13px;font-weight:600;margin-bottom:5px;}
@@ -295,7 +343,7 @@
       height:calc(100dvh - 52px);
     }
     #pShoot > .cam{grid-area:cam;aspect-ratio:auto;height:100%;min-height:0;}
-    #pShoot > .now{grid-area:now;margin:0;padding:6px 10px;}
+    #pShoot > .now{grid-area:now;margin:0;padding:6px 10px;padding-right:106px;}
     #pShoot > .now .now-k{font-size:10px;letter-spacing:.1em;}
     #pShoot > .now .now-v{font-size:20px;}
     #pShoot > .now .now-meta{font-size:11px;margin-top:1px;}
@@ -346,6 +394,12 @@
     </div>
 
     <div class="now">
+      <!-- AI 開關放在這裡，是因為要開要關的時機都在拍照當下：辨識一直跳錯
+           就想立刻關掉，不該為了這件事跑去設定頁第 6 區再捲回來。
+           跟設定頁那個是同一個設定，改哪邊都一樣。 -->
+      <label class="now-ai" id="nowAiWrap">
+        <input id="nowAi" type="checkbox"><span>AI 自動選</span>
+      </label>
       <div class="now-k">浮水印的檢查項目</div>
       <div class="now-v" id="nowItem">—</div>
       <div class="now-meta" id="nowMeta">—</div>
@@ -357,10 +411,29 @@
       <div class="flash-ok" id="flashOk">✓</div>
       <div class="cam-msg" id="camMsg">相機啟動中…</div>
       <div class="ai-chip hidden" id="aiChip">AI 待命</div>
+      <!-- 閃光燈。只有裝置真的支援才顯示（見 renderTorch），
+           放在取景畫面上是因為要邊看亮度邊開關。 -->
+      <button class="torch hidden" id="btnTorch" type="button"
+        aria-pressed="false" title="開啟閃光燈">🔅</button>
       <div class="zoombar" id="zoomBar"></div>
     </div>
+    <p class="hint" id="torchNote" style="color:var(--danger)"></p>
 
     <button class="shutter" id="shutter" type="button" disabled>拍照</button>
+
+    <!-- 語音備註。放在快門正下方：要說話的時機就是拍照前後，手不用換位置。
+         辨識不保證準（尤其是「匯流箱」「逆變器」這類詞），所以辨識結果直接
+         落在一個可以改的輸入框裡，不是唸完就定案。打字也能用。 -->
+    <div class="vn" id="vnBox">
+      <div class="vn-row">
+        <button class="vn-mic" id="vnMic" type="button">🎤 按住說話</button>
+        <button class="vn-x" id="vnClear" type="button" title="清掉備註">✕</button>
+      </div>
+      <input id="vnText" type="text" maxlength="120"
+        placeholder="備註（會印在照片上，可以直接打字）" autocomplete="off">
+      <div class="vn-live hidden" id="vnLive"></div>
+      <p class="hint" id="vnHint"></p>
+    </div>
 
     <section style="margin-top:12px">
       <div class="sec-head">
@@ -374,6 +447,7 @@
         </div>
         <p class="hint" id="tapNote">取景畫面整塊都可以按著拍照（設定頁第 4 區可關）。</p>
         <p class="hint" id="zoomNote">變焦方式：檢查中…</p>
+        <p class="hint" id="torchHint">閃光燈：檢查中…</p>
         <p class="hint" id="remoteHint">
           藍牙快門遙控器可直接按下拍照。按了沒反應的話，到設定頁
           <b>第 11 區</b>按「偵測遙控器按鍵」，把每顆都按一遍看收不收得到。
@@ -395,10 +469,13 @@
         <div class="btnrow">
           <button class="b2 b-sm b-danger" id="btnDel" type="button">刪除選取的照片</button>
         </div>
+        <div class="note hidden" id="destNote"></div>
         <div class="note hidden" id="actState"></div>
         <div class="note">
           <b>存到相簿：</b>會跳出手機的分享面板，選「儲存影像」。iPhone 一次分享太多張容易失敗，建議每次選 10 張以內。<br>
-          <b>上傳 NAS：</b>需要先在設定頁填好 NAS 資訊。上傳成功的照片會標上綠色 <b>✓</b>，不會重複上傳。
+          <b>上傳 NAS：</b>需要先在設定頁填好 NAS 資訊。上傳成功的照片會標上綠色 <b>✓</b>，不會重複上傳。<br>
+          <b>資料夾怎麼決定：</b>照<b>每張照片拍的時候</b>記的維運區域，不是設定頁現在設的那個。
+          所以兩個案場的照片混在相簿裡也可以一起傳，各自會回到各自的案場資料夾。
         </div>
       </div>
     </section>
@@ -539,7 +616,9 @@
         <div class="note" id="fbState">—</div>
         <p class="hint">
           失敗時震動與聲音都不一樣（長—長），所以照片沒存進去你會立刻知道，
-          不會整輪拍完才發現少了幾張。AI 自動改掉項目時是短震兩下，提醒你看一眼。
+          不會整輪拍完才發現少了幾張。AI 自動改掉項目時是短震兩下，提醒你看一眼。<br>
+          「畫面閃一下」是<b>拍到了的確認</b>，不是補光。要補光請用拍照頁取景畫面
+          左上角的<b>閃光燈</b>按鈕（那顆是真的點亮機身的燈）。
         </p>
       </div>
     </section>
@@ -552,7 +631,10 @@
           <div class="fixed-path" id="pathPreview">—</div>
           <p class="hint">
             上傳位置固定，不能在這裡更改，避免誤改造成照片跑掉。
-            子資料夾會依上面第 2 區的<b>維運區域</b>自動建立，換案場只要改那一欄。
+            子資料夾會依<b>維運區域</b>自動建立，換案場只要改上面第 2 區那一欄。<br>
+            上面顯示的是「現在拍的照片」會去的地方。已經拍好的照片各自記著
+            <b>拍攝當下</b>的案場，上傳時照那個走——所以兩個案場的照片混在相簿裡
+            也可以一起傳，不會因為你現在設成別場就跑錯資料夾。
           </p>
         </div>
         <div class="row2">
@@ -1291,6 +1373,67 @@ function readZoomCaps(){
     if(c&&c.zoom&&typeof c.zoom.max==="number"&&c.zoom.min===1&&c.zoom.max>1) zoomCaps=c.zoom;
   }catch(e){}
 }
+
+/* ═══════════ 閃光燈（補光燈） ═══════════
+   真的點亮機身那顆 LED，走 MediaStreamTrack 的 torch 約束。
+
+   支援度要現場問裝置，不能照平台猜：Android Chrome 普遍支援，
+   iOS Safari 到目前為止多數版本沒有（WebKit 沒實作 Image Capture 那一段）。
+   所以一律用 getCapabilities().torch 偵測——支援就給按鈕，不支援就說清楚
+   並停用，不做假的。
+
+   不做「螢幕補光」當退路：螢幕在手機正面，後鏡頭拍的是背面，
+   照不到被拍的東西。那只對自拍有用，對屋頂上的模組沒有用。 */
+var torchCaps=false, torchWanted=false;
+function readTorchCaps(){
+  torchCaps=false;
+  var t=videoTrack();
+  if(!t||!t.getCapabilities) return;
+  try{
+    var c=t.getCapabilities();
+    torchCaps=!!(c&&c.torch);
+  }catch(e){}
+}
+function torchOn(){ return torchCaps&&torchWanted; }
+/* 真的去設，然後回報有沒有成功。
+   getCapabilities 說支援、applyConstraints 還是被拒的裝置是存在的
+   （鏡頭正在被別的 App 用、或這顆鏡頭沒燈），所以失敗要收回狀態，
+   不能讓按鈕亮著卻沒燈。 */
+function applyTorch(){
+  var t=videoTrack();
+  if(!t||!t.applyConstraints) return Promise.resolve(false);
+  if(!torchCaps) return Promise.resolve(false);
+  return t.applyConstraints({advanced:[{torch:!!torchWanted}]})
+    .then(function(){ return true; })
+    .catch(function(){ return false; });
+}
+function setTorch(on){
+  torchWanted=!!on;
+  return applyTorch().then(function(ok){
+    if(!ok&&torchWanted){
+      torchWanted=false;
+      $("torchNote").textContent="這顆鏡頭的閃光燈打不開（可能沒有燈，或被別的 App 占用）。";
+    }else{
+      $("torchNote").textContent="";
+    }
+    renderTorch();
+    return ok;
+  });
+}
+function renderTorch(){
+  var b=$("btnTorch");
+  if(!b) return;
+  b.classList.toggle("hidden",!torchCaps);
+  b.classList.toggle("on",torchOn());
+  b.textContent=torchOn()?"🔆":"🔅";
+  b.setAttribute("aria-pressed",torchOn()?"true":"false");
+  b.title=torchOn()?"關閉閃光燈":"開啟閃光燈";
+  var n=$("torchHint");
+  if(n) n.textContent=torchCaps
+    ? "取景畫面左上角的燈號可以開關閃光燈（持續亮，不是按一下閃一下）。"
+    : "這支手機的瀏覽器不支援由網頁控制閃光燈，所以沒有這個按鈕。"+
+      "（iPhone 的 Safari 目前多數版本都不支援；Android 的 Chrome 大多可以。）";
+}
 function applyZoom(level){
   zoomLevel=level;
   var hw=1;
@@ -1433,6 +1576,12 @@ function startCam(){
     camReady=true; $("shutter").disabled=false;
     $("camMsg").style.display="none"; $("camMsg").dataset.retry="";
     readZoomCaps();
+    /* 換鏡頭、相機被收走再回來，都會走到這裡重新拿到一條新的 track。
+       torch 是綁在 track 上的，新 track 一律是關的，所以要重新問它支不支援、
+       並把使用者原本開著的燈再點回去——否則切個鏡頭燈就自己滅了。 */
+    readTorchCaps();
+    renderTorch();
+    if(torchWanted) applyTorch().then(function(ok){ if(!ok) setTorch(false); });
     // lensErr 不在這裡清掉：切換失敗會退回一般鏡頭再啟動一次，
     // 在這裡清等於把失敗原因抹掉，畫面又變回什麼都沒說。
     // 使用者下次主動按鏡頭鈕時才清（在 pickZoom 裡）。
@@ -1505,7 +1654,24 @@ function roundRect(ctx,x,y,w,h,r){
   ctx.lineTo(x+r,y+h); ctx.quadraticCurveTo(x,y+h,x,y+h-r);
   ctx.lineTo(x,y+r); ctx.quadraticCurveTo(x,y,x+r,y); ctx.closePath();
 }
-function stamp(cv,item,when){
+/* 備註可能很長，單行會被框截掉。先按實際量到的寬度折行，
+   折完才知道浮水印要多高——所以折行一定要在算 boxH 之前做。 */
+function wrapText(ctx,text,maxW){
+  var out=[], line="";
+  // 中文沒有空格可斷，只能逐字量；英數順手不要斷在詞中間
+  String(text).split(/(\s+)/).forEach(function(tok){
+    if(!tok) return;
+    tok.split("").forEach(function(ch){
+      if(ch==="\n"){ out.push(line); line=""; return; }
+      var t=line+ch;
+      if(line&&ctx.measureText(t).width>maxW){ out.push(line); line=ch.replace(/\s/,""); }
+      else line=t;
+    });
+  });
+  if(line.trim()) out.push(line);
+  return out.length?out:[""];
+}
+function stamp(cv,item,when,note){
   var ctx=cv.getContext("2d"), W=cv.width, H=cv.height;
   var u=Math.max(W,H)/1000, pad=22*u, lh=34*u, fs=25*u;
   var font=getComputedStyle(document.body).fontFamily;
@@ -1515,7 +1681,16 @@ function stamp(cv,item,when){
   var wMax=0;
   rows.forEach(function(r){ wMax=Math.max(wMax,ctx.measureText(r[0]+r[1]).width); });
   var titleH=42*u;
-  var boxW=Math.min(wMax+pad*2,W-24*u), boxH=titleH+lh*rows.length+pad*1.4;
+  var boxW=Math.min(wMax+pad*2,W-24*u);
+
+  // 備註：有才畫，寬度跟著框走，不讓它把框撐寬
+  note=String(note==null?"":note).trim();
+  var nkey="備註: ", nLines=[];
+  if(note){
+    var kw0=ctx.measureText(nkey).width;
+    nLines=wrapText(ctx,note,boxW-pad*2-kw0);
+  }
+  var boxH=titleH+lh*(rows.length+nLines.length)+pad*1.4;
   var x=18*u, y=H-boxH-18*u;
   ctx.fillStyle="rgba(255,255,255,.86)"; roundRect(ctx,x,y,boxW,boxH,10*u); ctx.fill();
   ctx.fillStyle="rgba(31,94,168,.92)"; roundRect(ctx,x,y,boxW,titleH,10*u); ctx.fill();
@@ -1530,6 +1705,15 @@ function stamp(cv,item,when){
     ctx.fillStyle="#14181B"; ctx.fillText(r[1],x+pad+kw,ty);
     ty+=lh;
   });
+  if(nLines.length){
+    ctx.font="700 "+fs+"px "+font;
+    var kwN=ctx.measureText(nkey).width;
+    nLines.forEach(function(ln,i){
+      if(i===0){ ctx.fillStyle="#1f3a52"; ctx.fillText(nkey,x+pad,ty); }
+      ctx.fillStyle="#14181B"; ctx.fillText(ln,x+pad+kwN,ty);
+      ty+=lh;
+    });
+  }
   return cv;
 }
 
@@ -2043,6 +2227,129 @@ function fb(kind){
   if(fbLog.length>50) fbLog.shift();
 }
 
+/* ═══════════ 語音備註 ═══════════
+   按住說話，放開就停，辨識出來的字進備註欄，拍照時印在浮水印上。
+
+   三個刻意的決定：
+
+   1. 辨識結果落在「可以改的輸入框」裡，不是唸完直接定案。語音對
+      「匯流箱」「逆變器」「二極體」這類詞的辨識率不會好，現場風聲又大。
+      能改、能打字，這個功能才可用。
+
+   2. 備註只存在記憶體裡（就是輸入框本身），重新整理就沒了，不寫進設定。
+      備註寫錯比沒有備註更糟——昨天的「第3串熱斑」留到今天繼續蓋在照片上，
+      是沒人會發現的錯。要延續就重說一次，成本很低。
+
+   3. 不支援語音的瀏覽器照樣可以打字。麥克風按鈕會停用並說明原因，
+      不會假裝按了有用。 */
+var SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+var srec=null, recing=false, recGot="", recErr="";
+
+function noteText(){ return ($("vnText").value||"").trim(); }
+function renderVnState(){
+  var has=!!noteText();
+  $("vnBox").classList.toggle("on",has||recing);
+  $("vnClear").disabled=!has&&!recing;
+}
+function vnAppend(text){
+  text=String(text||"").trim();
+  if(!text) return;
+  var el=$("vnText"), cur=el.value.trim();
+  el.value=(cur?cur+"　":"")+text;
+  // maxlength 只管使用者打字，程式塞進去的要自己裁
+  if(el.value.length>120) el.value=el.value.slice(0,120);
+  renderVnState();
+}
+function vnHint(msg,cls){
+  var el=$("vnHint");
+  el.textContent=msg||"";
+  el.style.color=cls==="bad"?"var(--danger)":"";
+}
+function vnStop(){
+  if(!srec||!recing) return;
+  try{ srec.stop(); }catch(e){}
+}
+function vnStart(){
+  if(!SR||recing) return;
+  recGot=""; recErr="";
+  try{
+    srec=new SR();
+  }catch(e){ vnHint("麥克風開不起來："+errText(e),"bad"); return; }
+  srec.lang="zh-TW";
+  srec.continuous=true;
+  srec.interimResults=true;
+  srec.onresult=function(ev){
+    var fin="", live="";
+    for(var i=ev.resultIndex;i<ev.results.length;i++){
+      var r=ev.results[i];
+      if(r.isFinal) fin+=r[0].transcript; else live+=r[0].transcript;
+    }
+    if(fin) recGot+=fin;
+    var show=(recGot+live).trim();
+    var el=$("vnLive");
+    el.textContent=show;
+    el.classList.toggle("hidden",!show);
+  };
+  srec.onerror=function(ev){
+    var e=ev&&ev.error;
+    recErr=e==="not-allowed"||e==="service-not-allowed"
+      ? "麥克風被拒絕。到手機的瀏覽器設定裡允許這個網站使用麥克風。"
+      : e==="no-speech" ? "沒聽到聲音，再按住說一次。"
+      : e==="network" ? "語音辨識需要連線，現在連不上。可以直接打字。"
+      : e==="aborted" ? "" : ("語音辨識出錯："+e);
+  };
+  srec.onend=function(){
+    recing=false;
+    $("vnMic").classList.remove("rec");
+    $("vnMic").textContent="🎤 按住說話";
+    $("vnLive").classList.add("hidden"); $("vnLive").textContent="";
+    if(recGot.trim()){ vnAppend(recGot); vnHint("辨識完成，可以直接改。"); }
+    else vnHint(recErr||"沒有辨識到內容，再試一次或直接打字。",recErr?"bad":"");
+    renderVnState();
+  };
+  try{
+    srec.start();
+  }catch(e){
+    // 同一個 instance 連按兩次會丟 InvalidStateError，重建一個就好
+    recing=false; vnHint("再按一次。","bad"); return;
+  }
+  recing=true;
+  $("vnMic").classList.add("rec");
+  $("vnMic").textContent="● 正在聽…放開結束";
+  vnHint("");
+  renderVnState();
+}
+function initVoiceNote(){
+  var mic=$("vnMic");
+  $("vnText").addEventListener("input",renderVnState);
+  $("vnClear").addEventListener("click",function(){
+    vnStop(); $("vnText").value=""; vnHint(""); renderVnState();
+  });
+  if(!SR){
+    mic.disabled=true;
+    mic.textContent="🎤 不支援";
+    vnHint("這個瀏覽器不支援語音辨識，備註請直接打字。"+
+      "（iPhone 請用 Safari 開啟；語音辨識也需要網路連線。）");
+    renderVnState();
+    return;
+  }
+  // 按住＝錄音，放開＝結束。用 pointer 事件一套涵蓋觸控與滑鼠。
+  mic.addEventListener("pointerdown",function(ev){
+    ev.preventDefault();
+    // 按住的過程中手指可能滑出按鈕，放開事件才收得到
+    try{ mic.setPointerCapture(ev.pointerId); }catch(e){}
+    vnStart();
+  });
+  ["pointerup","pointercancel"].forEach(function(n){
+    mic.addEventListener(n,function(){ vnStop(); });
+  });
+  // 鍵盤／藍牙遙控器可能讓按鈕拿到 focus 後按空白鍵，那是「點一下」不是「按住」
+  mic.addEventListener("click",function(ev){ ev.preventDefault(); });
+  vnHint("按住說話，放開就好。辨識結果會落在上面的欄位，可以改。"+
+    "重新整理頁面備註就清掉。");
+  renderVnState();
+}
+
 /* ═══════════ 拍照 ═══════════ */
 var busy=false;
 function shoot(){
@@ -2100,12 +2407,16 @@ function shoot(){
       aiChip("AI："+(asShown||hit.label)+" "+Math.round(hit.prob*100)+"%");
     }
     var when=new Date();
+    // 備註要在拍下的這一刻就讀出來，之後 promise 鏈裡才不會讀到使用者又改過的值
+    var note=noteText();
     // 浮水印寫「破片-外觀」「破片-序號」，照片本身就說得出自己是哪一張
-    stamp(cv,inBrk?brkLabel():curItem,when);
+    stamp(cv,inBrk?brkLabel():curItem,when,note);
     return new Promise(function(res){ cv.toBlob(res,"image/jpeg",0.85); }).then(function(blob){
       if(!blob) throw new Error("照片產生失敗");
       var rec={item:curItem,area:S.area,work:S.work,blob:blob,
         time:when.toISOString(),uploaded:false};
+      // 備註也存進記錄：燒在像素裡的字之後沒辦法用程式讀回來
+      if(note) rec.note=note;
       if(inBrk) brkTag(rec);
       return dbAdd(rec);
     }).then(function(){
@@ -2164,8 +2475,12 @@ function renderGrid(){
     d.appendChild(im); d.appendChild(mk);
     if(p.uploaded){ var up=document.createElement("span"); up.className="up"; up.textContent="✓ NAS"; d.appendChild(up); }
     var cap=document.createElement("div"); cap.className="cap"; cap.textContent=p.item;
+    // 案場要寫在縮圖上：它決定這張傳到哪個資料夾
+    var ar=document.createElement("b");
+    if(safeFolder(p.area)) ar.textContent=p.area;
+    else { ar.textContent="未設定區域"; ar.className="none"; }
     var sm=document.createElement("small"); sm.textContent=fmtTime(new Date(p.time));
-    cap.appendChild(sm); d.appendChild(cap);
+    cap.appendChild(ar); cap.appendChild(sm); d.appendChild(cap);
     d.addEventListener("click",function(){
       if(selected[p.id]) delete selected[p.id]; else selected[p.id]=true;
       renderGrid();
@@ -2175,9 +2490,32 @@ function renderGrid(){
   updateSelInfo();
 }
 function updateSelInfo(){
-  var n=selIds().length;
+  var ids=selIds(), n=ids.length;
   $("selInfo").textContent="已選 "+n+" / 共 "+photos.length;
   $("btnUpload").disabled=!n; $("btnShare").disabled=!n; $("btnDel").disabled=!n;
+  renderDestNote(photos.filter(function(p){return ids.indexOf(p.id)>=0;}));
+}
+/* 選到跨案場的照片時，先把要傳去哪講出來。
+   這不是警告「你做錯了」——跨案場上傳是對的、各自會進各自的資料夾。
+   講出來的目的是讓人在按下去之前就看到，而不是傳完才發現。 */
+function renderDestNote(sel){
+  var el=$("destNote");
+  if(!sel.length){ el.classList.add("hidden"); return; }
+  var groups=destGroups(sel);
+  var noArea=sel.filter(function(p){ return !p.dest&&!safeFolder(p.area); }).length;
+  if(groups.length<2&&!noArea){ el.classList.add("hidden"); return; }
+  var rows=groups.map(function(g){
+    return "<code>"+esc(g.dest)+"</code>　"+g.items.length+" 張";
+  }).join("<br>");
+  var head=groups.length>1
+    ? "<b>這次選了 "+groups.length+" 個不同的資料夾。</b>每張照片會依照<b>它自己拍的時候</b>"+
+      "記的案場分開上傳，不受設定頁現在設成哪一場影響："
+    : "<b>有 "+noArea+" 張照片沒有案場。</b>";
+  var tail=noArea
+    ? "<br>其中 "+noArea+" 張在拍的時候沒填維運區域，會進 <code>未設定區域</code>，"+
+      "傳完請到 NAS 上搬到正確的案場。"
+    : "";
+  setNote(el,head+"<br>"+rows+tail,noArea?"warn":"");
 }
 
 /* ═══════════ 存到相簿（系統分享） ═══════════ */
@@ -3757,10 +4095,33 @@ function safeFolder(s){
   return String(s==null?"":s).replace(/[\\\/:*?"<>|]/g,"_")
     .replace(/^[.\s]+|[.\s]+$/g,"");
 }
-// 照片依維運區域分子資料夾，換案場只需改第 2 區的區域名稱
+/* 照片依維運區域分子資料夾。區域一律取「照片自己記的那個」，不是現在設定的。
+
+   兩個案場離得近的時候，拍完 A 場直接換 B 場、中間沒空上傳，相簿裡就會
+   同時躺著兩場的照片。照當下設定決定資料夾，等於把 A 場的照片全倒進 B 場
+   的資料夾裡——而且傳完就標成已上傳，不會再傳一次，錯了也看不出來。
+
+   每張照片在拍的時候就記了 area（見 shoot() 裡的 rec），用它才是對的。 */
+function nasPathFor(area){
+  var a=safeFolder(area);
+  return NAS_ROOT+"/"+(a||"未設定區域");
+}
+// 設定頁的路徑預覽用：那裡問的就是「現在這個案場會傳到哪」
 function nasPath(){
   var area=safeFolder(S.area);
   return area ? NAS_ROOT+"/"+area : NAS_ROOT;
+}
+// 破片流程的檔案各自帶目的資料夾；其餘照片走自己案場的資料夾
+function destOf(p){ return p.dest||nasPathFor(p.area); }
+// 這次選取的照片會傳到哪些資料夾，各幾張
+function destGroups(list){
+  var order=[], by={};
+  list.forEach(function(p){
+    var d=destOf(p);
+    if(!by[d]){ by[d]=[]; order.push(d); }
+    by[d].push(p);
+  });
+  return order.map(function(d){ return {dest:d,items:by[d]}; });
 }
 
 // 網址以 .php 結尾＝走 NAS 上的同源轉發程式，端點用查詢參數指定；
@@ -3841,8 +4202,7 @@ function synoUpload(sid,p){
   fd.append("api","SYNO.FileStation.Upload");
   fd.append("version","2");
   fd.append("method","upload");
-  // 破片流程的檔案各自帶目的資料夾；其餘照片走案場資料夾
-  fd.append("path",p.dest||nasPath());
+  fd.append("path",destOf(p));
   fd.append("create_parents","true");
   fd.append("overwrite","true");
   fd.append("_sid",sid);
@@ -3925,12 +4285,11 @@ function uploadSelected(){
     setNote($("actState"),"<b>還沒填 NAS 帳號密碼。</b>到設定頁第 5 區填好再上傳。","warn");
     return;
   }
-  if(!safeFolder(S.area)){
-    setNote($("actState"),"<b>還沒填維運區域。</b>照片要依區域分資料夾，"+
-      "到設定頁第 2 區填好再上傳。","warn");
-    return;
-  }
   var todo=photos.filter(function(p){return ids.indexOf(p.id)>=0;});
+  /* 這裡刻意不檢查設定頁的維運區域：每張照片的資料夾由它自己記的案場決定，
+     跟現在設定成哪一場無關。真正沒有案場可用的只有「拍的時候就沒填」的照片，
+     它們會進「未設定區域」資料夾——看得見、搬得動，比默默歸錯場好。 */
+  var groups=destGroups(todo);
   uploading=true; $("btnUpload").disabled=true;
   setNote($("actState"),"<b>登入 NAS…</b>");
 
@@ -3961,8 +4320,13 @@ function uploadSelected(){
       noName?"。<b>訓練樣本沒有共用出去</b>——設定頁第 1 區還沒填「你的名字」，"+
         "沒有名字就分不出是誰貢獻的。填好後下次上傳會一起送。":
       (sampleErr?"（訓練樣本沒送成功，下次上傳會再試）":"");
-    if(failN===0) setNote($("actState"),"<b>上傳完成：</b>"+okN+" 張已送到 <code>"+esc(nasPath())+"</code>"+extra,"ok");
-    else setNote($("actState"),"<b>完成 "+okN+" 張，失敗 "+failN+" 張。</b><br>失敗原因："+firstErr,"warn");
+    // 把每個目的資料夾各列一行：跨案場上傳時，這是唯一看得出「誰去了哪」的地方
+    var where=groups.map(function(g){
+      return "<code>"+esc(g.dest)+"</code>　"+g.items.length+" 張";
+    }).join("<br>");
+    if(failN===0) setNote($("actState"),"<b>上傳完成："+okN+" 張。</b><br>"+where+extra,"ok");
+    else setNote($("actState"),"<b>完成 "+okN+" 張，失敗 "+failN+" 張。</b><br>"+
+      where+"<br>失敗原因："+firstErr,"warn");
   }).catch(function(err){
     setNote($("actState"),"<b>上傳中止：</b>"+errHtml(err),"bad");
   }).then(function(){
@@ -4045,7 +4409,7 @@ function fillForms(){
   $("nRemember").checked=!!NAS.remember;
   $("sVib").checked=!!S.vib; $("sSnd").checked=!!S.snd;
   $("sTapShoot").checked=!!S.tapShoot; $("sFlash").checked=!!S.flash;
-  $("sAi").checked=aiOn(); renderAiState();
+  renderAiState();   // 兩個 AI 開關都在這裡面同步
   $("sBreakLoc").checked=S.breakLoc!==false; renderDgmState();
   renderOwnerSel(); renderItemsPreview(); renderPathPreview(); renderFbState();
   renderRemoteList(); renderCamList();
@@ -4115,10 +4479,17 @@ $("sFlash").addEventListener("change",function(){
 function renderAiState(){
   $("aiOffNote").classList.toggle("hidden",aiOn());
   aiChip(aiOn()&&(knn||model)?"AI 已就緒":"");
+  /* 兩個開關是同一個設定，所以每次都把兩邊都設回去——只更新被按的那一個，
+     另一邊就會停在舊狀態，下次看到會以為自己記錯了。 */
+  $("sAi").checked=aiOn();
+  $("nowAi").checked=aiOn();
+  $("nowAiWrap").classList.toggle("off",!aiOn());
 }
-$("sAi").addEventListener("change",function(){
-  S.ai=$("sAi").checked; writeJSON(SET_KEY,S); renderAiState();
-});
+function setAi(on){
+  S.ai=!!on; writeJSON(SET_KEY,S); renderAiState();
+}
+$("sAi").addEventListener("change",function(){ setAi(this.checked); });
+$("nowAi").addEventListener("change",function(){ setAi(this.checked); });
 $("sBreakLoc").addEventListener("change",function(){
   S.breakLoc=$("sBreakLoc").checked; writeJSON(SET_KEY,S);
 });
@@ -4339,7 +4710,20 @@ $("btnDel").addEventListener("click",function(){
 
 /* ═══════════ 分頁 ═══════════ */
 // 切回拍照頁時確認相機還在動：遮罩或分頁切換都可能讓 iOS 把它暫停
-function onTabShoot(){ if($("pShoot").classList.contains("on")) camResume(); }
+function onTabShoot(){
+  var on=$("pShoot").classList.contains("on");
+  if(on) camResume();
+  /* 閃光燈只在看得到取景畫面的時候亮。
+     離開拍照頁就滅掉——屋頂上忘記關會一路燒電池還發燙，而且按鈕不在
+     眼前，根本不會想到燈還開著。回到拍照頁再自己點回來（torchWanted
+     記著使用者的意思，按鈕也看得出亮沒亮），不必重新按一次。 */
+  if(!torchCaps) return;
+  var t=videoTrack();
+  if(!t||!t.applyConstraints) return;
+  t.applyConstraints({advanced:[{torch:on&&torchWanted}]}).catch(function(){});
+  // 按住說話也只在拍照頁有意義，換頁就把麥克風放掉
+  if(!on) vnStop();
+}
 Array.prototype.forEach.call(document.querySelectorAll(".tab"),function(t){
   t.addEventListener("click",function(){
     Array.prototype.forEach.call(document.querySelectorAll(".tab"),function(x){x.classList.remove("on");});
@@ -4356,7 +4740,7 @@ Array.prototype.forEach.call(document.querySelectorAll(".tab"),function(t){
 });
 
 /* ═══════════ 離線快取 ═══════════ */
-var APP_VERSION="2026-11-24a";
+var APP_VERSION="2026-12-02a";
 $("ver").textContent="版本 "+APP_VERSION;
 
 function initSW(){
@@ -4440,6 +4824,7 @@ $("btnFlip").addEventListener("click",function(){
   facing=(facing==="environment")?"user":"environment";
   lensId=null; uiZoom=1; startCam();
 });
+$("btnTorch").addEventListener("click",function(){ setTorch(!torchOn()); });
 
 /* ═══════════ 藍牙快門遙控器 ═══════════
    遙控器對手機而言就是鍵盤，但各廠牌送的按鍵不一樣，光靠預設清單一定會漏。
@@ -4590,6 +4975,8 @@ window.addEventListener("pagehide",stopCam);
 
 fillForms();
 renderNow(); renderItemBtns();
+initVoiceNote();
+renderTorch();   // 還沒拿到相機，先把「不支援」的說明寫上；startCam 之後會再更新
 refreshPhotos();
 Promise.all([loadGrids(),loadDiagramCache()]).then(renderDgmState);
 initPersist();
@@ -4610,6 +4997,20 @@ window.__pv={
   // 自動化測試用：把固定的上傳目的地指向測試伺服器
   _setNasUrl:function(u){ NAS_URL=u; },
   get nasUrl(){ return NAS_URL; }, get nasPath(){ return nasPath(); },
+  _nasPathFor:nasPathFor, _destOf:destOf,
+  _destGroups:function(l){ return destGroups(l).map(function(g){
+    return {dest:g.dest,n:g.items.length}; }); },
+  // 語音備註：測試用。真的語音辨識在無頭瀏覽器裡跑不起來，
+  // 所以把「辨識結果進來之後」那一段單獨開出來驗。
+  _note:noteText, _vnAppend:vnAppend, _vnStop:vnStop,
+  get _hasSR(){ return !!SR; },
+  get _recing(){ return recing; },
+  _wrapText:wrapText,
+  // 閃光燈：測試用。無頭瀏覽器的假相機沒有 torch，只能把能力值灌進去驗分支
+  _setTorchCaps:function(v){ torchCaps=!!v; renderTorch(); },
+  _track:videoTrack,
+  get _torch(){ return {caps:torchCaps,wanted:torchWanted,on:torchOn()}; },
+  _setTorch:setTorch, _renderTorch:renderTorch,
   get knnMeta(){ return knnMeta; }, get hasKnn(){ return !!knn; },
   samples:sampAll, train:trainKnn, _to224:to224,
   _keepSample:keepSample, _clearSamples:sampClear, _kvGet:kvGet, classify:classify,
