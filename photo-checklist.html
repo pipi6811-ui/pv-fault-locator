@@ -104,6 +104,10 @@
   @media (orientation:landscape) and (max-height:600px){
     .torch{width:42px;height:42px;font-size:19px;left:6px;top:6px;}
   }
+  /* 閃光燈打不開的訊息，壓在取景框左上角、按鈕下方 */
+  .torch-note{position:absolute;left:8px;top:62px;right:8px;
+    background:rgba(178,59,48,.92);color:#fff;font-size:12px;font-weight:700;
+    padding:6px 8px;border-radius:8px;line-height:1.35;}
   /* 拍照確認。原本是白色淡出，但烈日下螢幕本來就全亮，白蓋白幾乎沒有對比，
      現場根本看不到。改成先壓暗再收掉，並鑲一圈粗的警示色邊框——暗轉亮的
      變化在強光下最明顯，邊框則讓視線餘光也接得到。 */
@@ -336,8 +340,11 @@
       grid-template-columns:minmax(0,2fr) minmax(0,1fr);
       /* 快門放右欄最下面：橫拍是雙手握著，拇指自然落在螢幕下緣，
          放中間得把手縮回來按，戴手套時更難對準。 */
-      grid-template-rows:auto minmax(0,1fr) auto;
-      grid-template-areas:"cam now" "cam items" "cam shutter";
+      /* 右欄由上到下：項目資訊、項目按鈕（會縮）、備註、快門。
+         每一個直接子元素都必須在這裡有位置——沒有 grid-area 的會被
+         自動塞進額外的隱式列，把整個版面撐出螢幕外。 */
+      grid-template-rows:auto minmax(0,1fr) auto auto;
+      grid-template-areas:"cam now" "cam items" "cam vn" "cam shutter";
       gap:7px;
       height:calc(100vh - 52px);
       height:calc(100dvh - 52px);
@@ -348,13 +355,29 @@
     #pShoot > .now .now-v{font-size:20px;}
     #pShoot > .now .now-meta{font-size:11px;margin-top:1px;}
     #pShoot > .shutter{grid-area:shutter;margin:0;padding:18px 10px;font-size:18px;}
+    /* 橫拍高度很吃緊，備註整塊壓扁，說明文字收起來（直拍時才顯示） */
+    #pShoot > .vn{grid-area:vn;margin:0;padding:6px;}
+    #pShoot > .vn .vn-row{gap:5px;margin-bottom:5px;}
+    #pShoot > .vn .vn-mic{min-height:40px;font-size:14px;}
+    #pShoot > .vn .vn-x{width:40px;min-height:40px;font-size:15px;}
+    #pShoot > .vn input{padding:7px 8px;font-size:13px;}
+    /* 說明文字收起來，但說話當下的即時結果要留著——那是正在聽的唯一回饋。
+       只在錄音時才佔位（平常掛著 hidden），所以不會一直壓縮項目按鈕。 */
+    #pShoot > .vn .hint{display:none;}
+    #pShoot > .vn .vn-live{margin-top:4px;font-size:12px;min-height:0;
+      white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
     #pShoot > section{grid-area:items;margin:0;min-height:0;overflow-y:auto;}
     #pShoot > section .sec-head{display:none;}
     #pShoot > section .sec-body{padding:8px;}
     #pShoot .items{grid-template-columns:repeat(auto-fill,minmax(76px,1fr));gap:5px;}
     #pShoot .item-btn{padding:9px 4px;font-size:13px;}
     #pShoot .btnrow{margin-top:6px;}
-    #pShoot #remoteHint,#pShoot #zoomNote,#pShoot #tapNote{display:none;}
+    #pShoot #remoteHint,#pShoot #zoomNote,#pShoot #tapNote,
+    #pShoot #torchHint{display:none;}
+    /* 版本號收起來。橫拍的格線是用 100dvh 算的，底下再掛一行就會多出
+       二十幾 px 的捲動——整個版面本來就是為了「一個畫面收完」才做的。
+       版本號在設定頁和直拍時都看得到，不會因此查不到。 */
+    body > .wrap > footer{display:none;}
     #pShoot .btnrow .b-sm{padding:7px 8px;font-size:12px;}
   }
 
@@ -415,9 +438,12 @@
            放在取景畫面上是因為要邊看亮度邊開關。 -->
       <button class="torch hidden" id="btnTorch" type="button"
         aria-pressed="false" title="開啟閃光燈">🔅</button>
+      <!-- 閃光燈打不開時的訊息。做成取景框裡的浮層而不是框外的一行字：
+           橫拍版面是 grid，框外多一個元素就會被塞進額外的列，把整個
+           版面撐爆（2026-12-02 就是這樣壞的）。浮層不佔格線。 -->
+      <div class="torch-note hidden" id="torchNote"></div>
       <div class="zoombar" id="zoomBar"></div>
     </div>
-    <p class="hint" id="torchNote" style="color:var(--danger)"></p>
 
     <button class="shutter" id="shutter" type="button" disabled>拍照</button>
 
@@ -1410,11 +1436,13 @@ function applyTorch(){
 function setTorch(on){
   torchWanted=!!on;
   return applyTorch().then(function(ok){
+    var note=$("torchNote");
     if(!ok&&torchWanted){
       torchWanted=false;
-      $("torchNote").textContent="這顆鏡頭的閃光燈打不開（可能沒有燈，或被別的 App 占用）。";
+      note.textContent="這顆鏡頭的閃光燈打不開（可能沒有燈，或被別的 App 占用）。";
+      note.classList.remove("hidden");
     }else{
-      $("torchNote").textContent="";
+      note.textContent=""; note.classList.add("hidden");
     }
     renderTorch();
     return ok;
@@ -2346,7 +2374,16 @@ function initVoiceNote(){
   // 鍵盤／藍牙遙控器可能讓按鈕拿到 focus 後按空白鍵，那是「點一下」不是「按住」
   mic.addEventListener("click",function(ev){ ev.preventDefault(); });
   vnHint("按住說話，放開就好。辨識結果會落在上面的欄位，可以改。"+
-    "重新整理頁面備註就清掉。");
+    "<b>拍完這張就自動清掉</b>，下一張要備註再說一次。");
+  renderVnState();
+}
+/* 拍完就清掉。備註是「這一張」的，不是接下來每一張的——
+   留著的話下一張不需要備註的照片會被蓋上同一行字，而且那種錯沒人會發現。
+   要連著好幾張都寫同一句，重說一次的成本遠低於事後發現蓋錯。 */
+function vnClearAfterShot(){
+  if(!noteText()) return;
+  $("vnText").value="";
+  vnHint("備註已用在剛拍的那張，已清掉。");
   renderVnState();
 }
 
@@ -2420,6 +2457,8 @@ function shoot(){
       if(inBrk) brkTag(rec);
       return dbAdd(rec);
     }).then(function(){
+      // 存進去了才清。存檔失敗還清掉的話，他得把整段話重講一次
+      vnClearAfterShot();
       if(inBrk){
         brk.step++;
         if(brk.step>=BRK_STEPS.length) brkAskSerial();
@@ -4740,7 +4779,7 @@ Array.prototype.forEach.call(document.querySelectorAll(".tab"),function(t){
 });
 
 /* ═══════════ 離線快取 ═══════════ */
-var APP_VERSION="2026-12-02a";
+var APP_VERSION="2026-12-02b";
 $("ver").textContent="版本 "+APP_VERSION;
 
 function initSW(){
