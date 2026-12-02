@@ -55,6 +55,52 @@ console.log('\n── 1. 備註欄在拍照頁，預設是空的 ──');
 {
   const { ctx, page, errors } = await open();
   ok('看得到按住說話的按鈕', await page.isVisible('#vnMic'));
+  /* 麥克風鈕在黃色條裡，跟 AI 開關同一欄。拍照當下才會動的東西都收在那裡，
+     手不用往下找。2026-12-02 之前它在快門下方。 */
+  ok('麥克風鈕在黃色條裡', await page.evaluate(() =>
+     !!document.querySelector('.now .now-side #vnMic')));
+  ok('跟 AI 開關在同一欄', await page.evaluate(() => {
+    const side = document.querySelector('.now-side');
+    return !!(side && side.contains(document.getElementById('nowAi'))
+                   && side.contains(document.getElementById('vnMic')));
+  }));
+  {
+    // boundingBox() 給的是 {x,y,width,height}，沒有 top/bottom
+    const m = await page.locator('#vnMic').boundingBox();
+    const a = await page.locator('#nowAiWrap').boundingBox();
+    const aiBottom = a.y + a.height;
+    console.log(`     AI y ${Math.round(a.y)}–${Math.round(aiBottom)}　麥克風 y ${Math.round(m.y)}–${Math.round(m.y + m.height)}　${Math.round(m.width)}×${Math.round(m.height)}`);
+    ok('麥克風在 AI 開關下面，沒有疊到', m.y >= aiBottom - 1,
+       JSON.stringify({ aiBottom: Math.round(aiBottom), micTop: Math.round(m.y) }));
+    ok('直拍時麥克風鈕夠大（≥ 44px）', m.height >= 44, String(m.height));
+  }
+  /* 長案場名不能跑到右欄底下——那一行要看得出現在在哪個案場。
+     注意一定要從設定頁真的改下去：_fill() 只填表單，不會重畫黃色條，
+     用它來設值的話這裡量到的還是舊案場，斷言就變成假的。 */
+  const LONG = '高雄三民國小-風雨球場屋頂型';
+  await page.click('.tab[data-p="pSet"]'); await page.waitForTimeout(250);
+  await page.fill('#sArea', LONG); await page.waitForTimeout(250);
+  await page.click('.tab[data-p="pShoot"]'); await page.waitForTimeout(300);
+
+  const shown = await page.textContent('#nowMeta');
+  console.log('     黃色條：' + shown.trim());
+  // 這一條本身就是個 bug 的迴歸測試：以前改了維運區域，黃色條還停在舊值
+  ok('改了維運區域，黃色條立刻跟著變', shown.indexOf(LONG) >= 0, shown);
+
+  const hit = await page.evaluate(() => {
+    const r = (s) => { const e = document.querySelector(s); const b = e.getBoundingClientRect();
+      return { left: Math.round(b.left), right: Math.round(b.right) }; };
+    return { meta: r('#nowMeta'), item: r('#nowItem'), side: r('.now-side') };
+  });
+  console.log('     ' + JSON.stringify(hit));
+  ok('長案場名沒有伸到右欄底下', hit.meta.right <= hit.side.left + 1, JSON.stringify(hit));
+  ok('項目名稱也沒有', hit.item.right <= hit.side.left + 1, JSON.stringify(hit));
+
+  // 提示文字裡的排版標記要真的變成粗體，不是把 <b> 印出來
+  const hint = await page.$eval('#vnHint', el => ({ html: el.innerHTML, text: el.textContent }));
+  ok('提示沒有把標籤當字面印出來', hint.text.indexOf('<b>') < 0, hint.text.slice(0, 70));
+  ok('提示的重點真的是粗體', /<b>/.test(hint.html), hint.html.slice(0, 70));
+
   ok('看得到備註輸入欄', await page.isVisible('#vnText'));
   ok('備註預設是空的', (await page.inputValue('#vnText')) === '');
   ok('清除鈕一開始是停用的', await page.isDisabled('#vnClear'));
@@ -126,8 +172,19 @@ console.log('\n── 3. 備註真的印進照片，也存進記錄 ──');
      JSON.stringify(rec));
   ok('案場也記對了', rec && rec.area === '甲案場', JSON.stringify(rec));
 
-  // 拍完備註留著：同一個缺陷常要連拍好幾張
-  ok('拍完備註沒有被清掉', (await page.evaluate(() => window.__pv._note())) === '端子鬆動');
+  /* 拍完就清掉。備註是「這一張」的，不是接下來每一張的——留著的話，
+     下一張不需要備註的照片會被蓋上同一行字，而且那種錯沒人會發現。 */
+  ok('拍完備註自動清掉', (await page.evaluate(() => window.__pv._note())) === '',
+     await page.inputValue('#vnText'));
+  const h = await page.textContent('#vnHint');
+  ok('有說清掉了，不是莫名其妙消失', /清掉/.test(h), h);
+
+  // 下一張就不該再帶著上一張的備註
+  await page.click('#shutter'); await page.waitForTimeout(900);
+  const two = await page.evaluate(() => window.__pv.photos.map(p => p.note || null));
+  console.log('     兩張的 note：' + JSON.stringify(two));
+  ok('只有第一張有備註', two.filter(n => n === '端子鬆動').length === 1, JSON.stringify(two));
+  ok('第二張沒有被蓋上同一句', two.filter(n => n === null).length === 1, JSON.stringify(two));
   ok('沒有 pageerror', errors.length === 0, errors.slice(0, 3).join(' | '));
   await ctx.close();
 }
@@ -332,6 +389,102 @@ console.log('\n── 11. 閃光燈：說支援卻打不開，要收回狀態 �
   const n = await page.textContent('#torchNote');
   console.log('     ' + n.trim());
   ok('有講打不開的原因', /打不開/.test(n), n);
+  await ctx.close();
+}
+
+console.log('\n── 12. 橫拍版面：所有東西都要收在一個畫面裡 ──');
+{
+  /* 2026-12-02 踩過的雷：橫拍用的是 CSS grid，而 grid-template-areas 只排
+     有指名的元素。新加的 #vnBox 和 #torchNote 沒有 grid-area，被自動塞進
+     額外的隱式列，整個版面被撐出螢幕外——項目按鈕被切掉、快門疊上去、
+     取景框下面空一大塊。
+
+     所以這裡釘兩件事：
+       (1) #pShoot 的每一個直接子元素都在格線內（沒有人被自動放置）
+       (2) 右欄由上到下不重疊，而且整頁不會高過視窗 */
+  const ctx = await browser.newContext({
+    viewport: { width: 900, height: 430 },      // 典型手機橫拍
+    permissions: ['camera', 'microphone'], isMobile: true, hasTouch: true });
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  page.on('dialog', d => d.accept());
+  await page.goto(URL, { waitUntil: 'domcontentloaded' });
+  await page.waitForTimeout(2200);
+  await page.waitForFunction(() => !document.getElementById('shutter').disabled, null, { timeout: 15000 });
+
+  const L = await page.evaluate(() => {
+    const p = document.getElementById('pShoot');
+    const grid = getComputedStyle(p).display === 'grid';
+    const kids = [...p.children].filter(el => getComputedStyle(el).display !== 'none');
+    const info = kids.map(el => {
+      const r = el.getBoundingClientRect();
+      return { tag: el.tagName.toLowerCase(), id: el.id || null,
+               area: getComputedStyle(el).gridArea,
+               top: Math.round(r.top), bottom: Math.round(r.bottom),
+               left: Math.round(r.left), right: Math.round(r.right) };
+    });
+    return { grid, info, vh: window.innerHeight,
+             docH: document.documentElement.scrollHeight };
+  });
+  console.log('     display:grid = ' + L.grid + '　視窗高 ' + L.vh);
+  L.info.forEach(i => console.log(`       ${(i.id || i.tag).padEnd(10)} area=${i.area.padEnd(22)} y ${i.top}–${i.bottom}`));
+
+  ok('橫拍版面有生效', L.grid === true);
+  const auto = L.info.filter(i => i.area === 'auto / auto / auto / auto' || i.area === 'auto');
+  ok('沒有任何子元素被自動放置（都有 grid-area）', auto.length === 0,
+     JSON.stringify(auto.map(a => a.id || a.tag)));
+
+  const byId = (id) => L.info.find(i => i.id === id);
+  const cam = byId('camBox'), vn = byId('vnBox'), sh = byId('shutter');
+  ok('取景框在左半邊', cam && cam.left < 20 && cam.right <= 900, JSON.stringify(cam));
+  ok('備註框在右欄（不在取景框底下）', vn && cam && vn.left >= cam.right - 1,
+     JSON.stringify({ vn: vn && vn.left, camRight: cam && cam.right }));
+  ok('快門在備註下面，沒有疊到', sh && vn && sh.top >= vn.bottom - 1,
+     JSON.stringify({ vnBottom: vn && vn.bottom, shTop: sh && sh.top }));
+  ok('快門收在視窗內', sh && sh.bottom <= L.vh + 1,
+     JSON.stringify({ shBottom: sh && sh.bottom, vh: L.vh }));
+  ok('整頁不需要捲動', L.docH <= L.vh + 2, `docH=${L.docH} vh=${L.vh}`);
+
+  // 項目按鈕區不能被切到看不見
+  const sec = L.info.find(i => i.tag === 'section');
+  ok('項目區還有高度（沒有被壓成 0）', sec && (sec.bottom - sec.top) > 40,
+     JSON.stringify(sec));
+  ok('項目區沒有超出視窗', sec && sec.bottom <= L.vh + 1, JSON.stringify(sec));
+
+  // 備註在橫拍要壓扁，但還能按
+  const mic = await page.locator('#vnMic').boundingBox();
+  const nowB = await page.locator('.now').boundingBox();
+  console.log(`     麥克風鈕 ${Math.round(mic.width)} × ${Math.round(mic.height)}`);
+  ok('麥克風鈕還是按得到（高度 ≥ 38px）', mic.height >= 38, String(mic.height));
+  ok('麥克風鈕沒有溢出黃色條', (mic.y + mic.height) <= (nowB.y + nowB.height) + 1,
+     JSON.stringify({ micBottom: Math.round(mic.y + mic.height),
+                      nowBottom: Math.round(nowB.y + nowB.height) }));
+  ok('橫拍時說明文字收起來', await page.isHidden('#vnHint'));
+
+  // 閃光燈的錯誤訊息不能再跑到格線裡
+  ok('torchNote 現在在取景框裡面', await page.evaluate(() =>
+     !!document.querySelector('.cam #torchNote')));
+  ok('沒有 pageerror', errors.length === 0, errors.slice(0, 3).join(' | '));
+  await ctx.close();
+}
+
+console.log('\n── 13. 直拍版面沒有被橫拍的修改弄壞 ──');
+{
+  const { ctx, page } = await open();
+  const P = await page.evaluate(() => {
+    const p = document.getElementById('pShoot');
+    const r = (id) => { const e = document.getElementById(id);
+      const b = e.getBoundingClientRect(); return { top: Math.round(b.top), bottom: Math.round(b.bottom) }; };
+    return { display: getComputedStyle(p).display,
+             cam: r('camBox'), sh: r('shutter'), vn: r('vnBox') };
+  });
+  console.log('     ' + JSON.stringify(P));
+  ok('直拍不是 grid（維持原本的直排）', P.display !== 'grid', P.display);
+  ok('順序是 取景 → 快門 → 備註', P.cam.bottom <= P.sh.top && P.sh.bottom <= P.vn.top,
+     JSON.stringify(P));
+  ok('直拍時說明文字看得到', await page.isVisible('#vnHint'));
+  ok('直拍時版本號看得到', await page.isVisible('#ver'));
   await ctx.close();
 }
 
