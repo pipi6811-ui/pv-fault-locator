@@ -519,8 +519,10 @@
         <div class="note">
           <b>存到相簿：</b>會跳出手機的分享面板，選「儲存影像」。iPhone 一次分享太多張容易失敗，建議每次選 10 張以內。<br>
           <b>上傳 NAS：</b>需要先在設定頁填好 NAS 資訊。上傳成功的照片會標上綠色 <b>✓</b>，不會重複上傳。<br>
-          <b>資料夾怎麼決定：</b>照<b>每張照片拍的時候</b>記的維運區域，不是設定頁現在設的那個。
-          所以兩個案場的照片混在相簿裡也可以一起傳，各自會回到各自的案場資料夾。
+          <b>資料夾怎麼決定：</b>名稱是 <b>維運區域_維運內容_日期</b>（yyyymmdd），
+          三段都照<b>每張照片拍的時候</b>記的值，不是設定頁現在設的、也不是今天。
+          所以昨天沒傳完的、或別的案場的照片混在相簿裡都可以一起傳，各自會回到
+          各自的資料夾。
         </div>
       </div>
     </section>
@@ -674,12 +676,14 @@
         <div class="field">
           <label>照片會傳到這裡</label>
           <div class="fixed-path" id="pathPreview">—</div>
+          <p class="hint hidden" id="pathMiss"></p>
           <p class="hint">
-            上傳位置固定，不能在這裡更改，避免誤改造成照片跑掉。
-            子資料夾會依<b>維運區域</b>自動建立，換案場只要改上面第 2 區那一欄。<br>
-            上面顯示的是「現在拍的照片」會去的地方。已經拍好的照片各自記著
-            <b>拍攝當下</b>的案場，上傳時照那個走——所以兩個案場的照片混在相簿裡
-            也可以一起傳，不會因為你現在設成別場就跑錯資料夾。
+            上傳位置固定，不能在這裡更改，避免誤改造成照片跑掉。子資料夾會自動
+            建立，名稱是 <b>維運區域_維運內容_日期</b>（日期為 yyyymmdd）。<br>
+            上面顯示的是「<b>今天</b>、照現在的設定」拍的照片會去的地方。已經拍好的
+            照片各自記著<b>拍攝當下</b>的區域、內容和日期，上傳時照那個走——所以
+            昨天沒傳完的、或別的案場的照片混在相簿裡也可以一起傳，各自會回到
+            各自的資料夾，不會因為你現在設成別場、或今天才傳而跑錯。
           </p>
         </div>
         <div class="row2">
@@ -2569,7 +2573,8 @@ function renderDestNote(sel){
   }).join("<br>");
   var head=groups.length>1
     ? "<b>這次選了 "+groups.length+" 個不同的資料夾。</b>每張照片會依照<b>它自己拍的時候</b>"+
-      "記的案場分開上傳，不受設定頁現在設成哪一場影響："
+      "記的維運區域、維運內容和日期分開上傳，不受設定頁現在設成什麼、"+
+      "也不受今天是幾號影響："
     : "<b>有 "+noArea+" 張照片沒有案場。</b>";
   var tail=noArea
     ? "<br>其中 "+noArea+" 張在拍的時候沒填維運區域，會進 <code>未設定區域</code>，"+
@@ -4155,24 +4160,41 @@ function safeFolder(s){
   return String(s==null?"":s).replace(/[\\\/:*?"<>|]/g,"_")
     .replace(/^[.\s]+|[.\s]+$/g,"");
 }
-/* 照片依維運區域分子資料夾。區域一律取「照片自己記的那個」，不是現在設定的。
+/* 資料夾名稱：維運區域_維運內容_日期（yyyymmdd）
+
+   三段都取「照片自己記的那個」，不是現在設定的。
 
    兩個案場離得近的時候，拍完 A 場直接換 B 場、中間沒空上傳，相簿裡就會
    同時躺著兩場的照片。照當下設定決定資料夾，等於把 A 場的照片全倒進 B 場
    的資料夾裡——而且傳完就標成已上傳，不會再傳一次，錯了也看不出來。
 
-   每張照片在拍的時候就記了 area（見 shoot() 裡的 rec），用它才是對的。 */
-function nasPathFor(area){
-  var a=safeFolder(area);
-  return NAS_ROOT+"/"+(a||"未設定區域");
+   日期同理，而且更常中招：昨天收工沒傳完，隔天開 App 一次傳，用「今天」
+   會把昨天的工作歸到今天那一天。每張照片在拍的時候就記了 area / work /
+   time（見 shoot() 裡的 rec），用它們才是對的。
+
+   三段一律給值（空的用「未設定X」），格式才固定。少一段會讓之後想用程式
+   照資料夾名稱回推的人錯位。 */
+function fmtDay(d){
+  if(!(d instanceof Date)) d=new Date(d);
+  // 壞掉的時間戳寧可留一個看得懂的字，也不要生出 NaNNaNNaN 這種資料夾
+  if(isNaN(d.getTime())) return "未知日期";
+  var p=function(n){return (n<10?"0":"")+n;};
+  return ""+d.getFullYear()+p(d.getMonth()+1)+p(d.getDate());
 }
-// 設定頁的路徑預覽用：那裡問的就是「現在這個案場會傳到哪」
+function folderName(area,work,when){
+  return (safeFolder(area)||"未設定區域")+"_"+
+         (safeFolder(work)||"未設定內容")+"_"+
+         fmtDay(when);
+}
+function nasPathFor(p){
+  return NAS_ROOT+"/"+folderName(p&&p.area,p&&p.work,p&&p.time);
+}
+// 設定頁的路徑預覽用：那裡問的是「照現在的設定，今天拍的會傳到哪」
 function nasPath(){
-  var area=safeFolder(S.area);
-  return area ? NAS_ROOT+"/"+area : NAS_ROOT;
+  return NAS_ROOT+"/"+folderName(S.area,S.work,new Date());
 }
-// 破片流程的檔案各自帶目的資料夾；其餘照片走自己案場的資料夾
-function destOf(p){ return p.dest||nasPathFor(p.area); }
+// 破片流程的檔案各自帶目的資料夾；其餘照片走自己那一組的資料夾
+function destOf(p){ return p.dest||nasPathFor(p); }
 // 這次選取的照片會傳到哪些資料夾，各幾張
 function destGroups(list){
   var order=[], by={};
@@ -4442,11 +4464,21 @@ function initPersist(){
 }
 
 /* ═══════════ 設定頁事件 ═══════════ */
+/* 預覽一律顯示完整的三段資料夾名，連沒填的那幾段也照實顯示成
+   「未設定X」——那就是真的會建出來的名字。只在旁邊提醒哪一段沒填，
+   不要用「請先填…」把整個路徑藏起來：看不到實際名稱的話，
+   填錯了也不會發現。 */
 function renderPathPreview(){
-  var area=safeFolder(S.area);
-  $("pathPreview").textContent=area
-    ? nasPath()+"/"
-    : NAS_ROOT+"/（請先在第 2 區填維運區域）";
+  $("pathPreview").textContent=nasPath()+"/";
+  var miss=[];
+  if(!safeFolder(S.area)) miss.push("維運區域");
+  if(!safeFolder(S.work)) miss.push("維運內容");
+  var el=$("pathMiss");
+  if(!el) return;
+  el.textContent=miss.length
+    ? "第 2 區的「"+miss.join("」和「")+"」還沒填，所以上面那幾段是預設字。"
+    : "";
+  el.classList.toggle("hidden",!miss.length);
 }
 function renderOwnerSel(){
   var sel=$("sOwner");
@@ -4804,7 +4836,7 @@ Array.prototype.forEach.call(document.querySelectorAll(".tab"),function(t){
 });
 
 /* ═══════════ 離線快取 ═══════════ */
-var APP_VERSION="2026-12-02b";
+var APP_VERSION="2026-12-03a";
 $("ver").textContent="版本 "+APP_VERSION;
 
 function initSW(){
@@ -5062,6 +5094,7 @@ window.__pv={
   _setNasUrl:function(u){ NAS_URL=u; },
   get nasUrl(){ return NAS_URL; }, get nasPath(){ return nasPath(); },
   _nasPathFor:nasPathFor, _destOf:destOf,
+  _folderName:folderName, _fmtDay:fmtDay,
   _destGroups:function(l){ return destGroups(l).map(function(g){
     return {dest:g.dest,n:g.items.length}; }); },
   // 語音備註：測試用。真的語音辨識在無頭瀏覽器裡跑不起來，
