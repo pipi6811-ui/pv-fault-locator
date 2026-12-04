@@ -519,7 +519,7 @@
         <div class="note">
           <b>存到相簿：</b>會跳出手機的分享面板，選「儲存影像」。iPhone 一次分享太多張容易失敗，建議每次選 10 張以內。<br>
           <b>上傳 NAS：</b>需要先在設定頁填好 NAS 資訊。上傳成功的照片會標上綠色 <b>✓</b>，不會重複上傳。<br>
-          <b>資料夾怎麼決定：</b>名稱是 <b>維運區域_維運內容_日期</b>（yyyymmdd），
+          <b>資料夾怎麼決定：</b>名稱是 <b>維運區域_維運內容_日期</b>（民國年 yyymmdd，例如 1151204），
           三段都照<b>每張照片拍的時候</b>記的值，不是設定頁現在設的、也不是今天。
           所以昨天沒傳完的、或別的案場的照片混在相簿裡都可以一起傳，各自會回到
           各自的資料夾。
@@ -679,7 +679,7 @@
           <p class="hint hidden" id="pathMiss"></p>
           <p class="hint">
             上傳位置固定，不能在這裡更改，避免誤改造成照片跑掉。子資料夾會自動
-            建立，名稱是 <b>維運區域_維運內容_日期</b>（日期為 yyyymmdd）。<br>
+            建立，名稱是 <b>維運區域_維運內容_日期</b>（日期用<b>民國年</b> yyymmdd，例如 1151204）。<br>
             上面顯示的是「<b>今天</b>、照現在的設定」拍的照片會去的地方。已經拍好的
             照片各自記著<b>拍攝當下</b>的區域、內容和日期，上傳時照那個走——所以
             昨天沒傳完的、或別的案場的照片混在相簿裡也可以一起傳，各自會回到
@@ -4160,7 +4160,7 @@ function safeFolder(s){
   return String(s==null?"":s).replace(/[\\\/:*?"<>|]/g,"_")
     .replace(/^[.\s]+|[.\s]+$/g,"");
 }
-/* 資料夾名稱：維運區域_維運內容_日期（yyyymmdd）
+/* 資料夾名稱：維運區域_維運內容_日期（民國年 yyymmdd）
 
    三段都取「照片自己記的那個」，不是現在設定的。
 
@@ -4174,12 +4174,20 @@ function safeFolder(s){
 
    三段一律給值（空的用「未設定X」），格式才固定。少一段會讓之後想用程式
    照資料夾名稱回推的人錯位。 */
+/* 民國年 yyymmdd，例如 2026-12-04 → 1151204。
+
+   年份固定補到 3 位（民國 99 年＝099）。NAS 上的資料夾是照字串排序的，
+   寬度不固定的話排出來就亂了。 */
 function fmtDay(d){
   if(!(d instanceof Date)) d=new Date(d);
   // 壞掉的時間戳寧可留一個看得懂的字，也不要生出 NaNNaNNaN 這種資料夾
   if(isNaN(d.getTime())) return "未知日期";
+  var roc=d.getFullYear()-1911;
+  // 手機時間壞到民國前，負數年份當成壞時間處理
+  if(roc<1) return "未知日期";
   var p=function(n){return (n<10?"0":"")+n;};
-  return ""+d.getFullYear()+p(d.getMonth()+1)+p(d.getDate());
+  var y=roc<10?"00"+roc:(roc<100?"0"+roc:""+roc);
+  return y+p(d.getMonth()+1)+p(d.getDate());
 }
 function folderName(area,work,when){
   return (safeFolder(area)||"未設定區域")+"_"+
@@ -4836,7 +4844,7 @@ Array.prototype.forEach.call(document.querySelectorAll(".tab"),function(t){
 });
 
 /* ═══════════ 離線快取 ═══════════ */
-var APP_VERSION="2026-12-03a";
+var APP_VERSION="2026-12-04a";
 $("ver").textContent="版本 "+APP_VERSION;
 
 function initSW(){
