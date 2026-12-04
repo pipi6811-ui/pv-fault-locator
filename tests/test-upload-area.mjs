@@ -64,9 +64,11 @@ async function shootAt(page, area, work, item) {
   await page.click('.tab[data-p="pShoot"]'); await page.waitForTimeout(250);
   await page.click('#shutter'); await page.waitForTimeout(700);
 }
-// 今天的 yyyymmdd，用來比對資料夾名的第三段
-const today = (() => { const d = new Date(), p = n => String(n).padStart(2, '0');
-  return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}`; })();
+// 日期段是民國年 yyymmdd（年份補 3 位），例如 2026-12-04 → 1151204
+const roc = (d) => { const p = n => String(n).padStart(2, '0');
+  return String(d.getFullYear() - 1911).padStart(3, '0')
+       + p(d.getMonth() + 1) + p(d.getDate()); };
+const today = roc(new Date());
 
 console.log('\n── 1. 資料夾名稱＝維運區域_維運內容_日期 ──');
 {
@@ -79,6 +81,12 @@ console.log('\n── 1. 資料夾名稱＝維運區域_維運內容_日期 ─�
     badTime: window.__pv._folderName('甲案場', '例行維護保養', undefined),
     // 月、日都要補零
     pad: window.__pv._fmtDay('2026-01-05T00:00:00'),
+    // 民國年換算與 3 位補零
+    y2026: window.__pv._fmtDay('2026-12-04T00:00:00'),
+    y2011: window.__pv._fmtDay('2011-06-30T00:00:00'),   // 民國 100
+    y2010: window.__pv._fmtDay('2010-06-30T00:00:00'),   // 民國 99 → 099
+    y1912: window.__pv._fmtDay('1912-06-30T00:00:00'),   // 民國 1  → 001
+    y1900: window.__pv._fmtDay('1900-06-30T00:00:00'),   // 民國前，當壞時間
     // 破片流程的檔案自己帶 dest，不受這套規則影響
     dest: window.__pv._destOf({ dest: '/暘勤/98 破片管理/某場/0001' }),
     byRec: window.__pv._destOf({ area: '丙案場', work: '定期檢測',
@@ -86,16 +94,31 @@ console.log('\n── 1. 資料夾名稱＝維運區域_維運內容_日期 ─�
   }));
   Object.keys(r).forEach(k => console.log(`     ${k.padEnd(8)} ${r[k]}`));
 
-  ok('三段都在，用底線相接', r.full === '甲案場_例行維護保養_20260307', r.full);
-  ok('沒區域→未設定區域', r.noArea === '未設定區域_例行維護保養_20260307', r.noArea);
-  ok('沒內容→未設定內容', r.noWork === '甲案場_未設定內容_20260307', r.noWork);
+  ok('三段都在，用底線相接', r.full === '甲案場_例行維護保養_1150307', r.full);
+  ok('沒區域→未設定區域', r.noArea === '未設定區域_例行維護保養_1150307', r.noArea);
+  ok('沒內容→未設定內容', r.noWork === '甲案場_未設定內容_1150307', r.noWork);
   ok('兩段都沒有也還是三段（格式固定）',
-     r.neither === '未設定區域_未設定內容_20260307', r.neither);
+     r.neither === '未設定區域_未設定內容_1150307', r.neither);
   ok('壞掉的時間戳不會生出 NaN 資料夾', /_未知日期$/.test(r.badTime), r.badTime);
-  ok('月日補零', r.pad === '20260105', r.pad);
+  ok('月日補零', r.pad === '1150105', r.pad);
+
+  /* 民國年＝西元−1911。年份固定補到 3 位：NAS 上的資料夾是照字串排序的，
+     寬度不固定排出來就亂了（99 會排在 100 後面）。 */
+  ok('2026 → 民國 115', r.y2026 === '1151204', r.y2026);
+  ok('2011 → 民國 100', r.y2011 === '1000630', r.y2011);
+  ok('2010 → 民國 099（補 3 位）', r.y2010 === '0990630', r.y2010);
+  ok('1912 → 民國 001', r.y1912 === '0010630', r.y1912);
+  ok('民國前的時間當壞時間處理，不要生出負數', r.y1900 === '未知日期', r.y1900);
+  ok('每一段都是 7 碼，寬度固定排序才對',
+     [r.y2026, r.y2011, r.y2010, r.y1912, r.pad].every(x => x.length === 7),
+     JSON.stringify([r.y2026, r.y2011, r.y2010, r.y1912, r.pad]));
+  ok('照字串排序＝照時間排序',
+     [r.y1912, r.y2010, r.y2011, r.y2026].join() ===
+     [r.y2026, r.y2011, r.y2010, r.y1912].sort().join(),
+     JSON.stringify([r.y1912, r.y2010, r.y2011, r.y2026]));
   ok('破片的 dest 優先，不被這套規則蓋掉',
      r.dest === '/暘勤/98 破片管理/某場/0001', r.dest);
-  ok('一般照片照自己記的三段', /\/丙案場_定期檢測_20260307$/.test(r.byRec), r.byRec);
+  ok('一般照片照自己記的三段', /\/丙案場_定期檢測_1150307$/.test(r.byRec), r.byRec);
   ok('沒有 pageerror', errors.length === 0, errors.slice(0, 3).join(' | '));
   await ctx.close();
 }
@@ -201,13 +224,12 @@ console.log('\n── 6. 昨天沒傳完的照片，今天傳要進昨天的資�
   await shootAt(page, '甲案場', '例行維護保養');   // 這張當作「昨天拍的」
   await shootAt(page, '甲案場', '例行維護保養');   // 這張是今天的
 
-  const back = await page.evaluate(() => {
+  const backISO = await page.evaluate(() => {
     const d = new Date(Date.now() - 86400000);
-    const p0 = window.__pv.photos[0];
-    p0.time = d.toISOString();
-    const q = n => String(n).padStart(2, '0');
-    return `${d.getFullYear()}${q(d.getMonth() + 1)}${q(d.getDate())}`;
+    window.__pv.photos[0].time = d.toISOString();
+    return d.toISOString();
   });
+  const back = roc(new Date(backISO));
   console.log('     昨天 = ' + back + '　今天 = ' + today);
 
   await page.click('.tab[data-p="pShots"]'); await page.waitForTimeout(300);
