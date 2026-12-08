@@ -70,7 +70,10 @@
   .now-ctl{display:flex;align-items:center;gap:10px;margin-top:6px;}
   /* 右上角多出來的小快門。底下那顆大的才是主要的，這顆只是順手多一個，
      所以做得比較小——但仍然 44px 以上，戴手套按得到。 */
-  .now-shot{min-height:44px;width:100%;font-family:var(--sans);
+  /* 往下讓一點：橫拍時黃色條貼齊畫面最上緣，不讓的話這顆距離螢幕頂端
+     只有 8px，正好落在 iPhone 下拉控制中心的手勢區。
+     右欄本來就比左欄矮一截，所以讓出來的空間不會把黃色條撐高。 */
+  .now-shot{margin-top:14px;min-height:44px;width:100%;font-family:var(--sans);
     font-size:15px;font-weight:800;letter-spacing:.04em;
     border:2px solid var(--ink);border-radius:9px;
     background:var(--ink);color:var(--panel);cursor:pointer;}
@@ -5373,7 +5376,7 @@ Array.prototype.forEach.call(document.querySelectorAll(".tab"),function(t){
 });
 
 /* ═══════════ 離線快取 ═══════════ */
-var APP_VERSION="2026-12-08e";
+var APP_VERSION="2026-12-08f";
 $("ver").textContent="版本 "+APP_VERSION;
 
 function initSW(){
