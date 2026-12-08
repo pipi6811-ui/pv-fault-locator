@@ -64,10 +64,21 @@
     padding:10px 14px;margin-bottom:10px;
     display:flex;align-items:flex-start;gap:10px;}
   .now-main{flex:1;min-width:0;}
+  /* 右欄由上到下：小快門、按住說話 */
   .now-side{flex-shrink:0;width:136px;display:flex;flex-direction:column;gap:6px;}
+  /* AI 勾選移到左欄、資訊底下 */
+  .now-ctl{display:flex;align-items:center;gap:10px;margin-top:6px;}
+  /* 右上角多出來的小快門。底下那顆大的才是主要的，這顆只是順手多一個，
+     所以做得比較小——但仍然 44px 以上，戴手套按得到。 */
+  .now-shot{min-height:44px;width:100%;font-family:var(--sans);
+    font-size:15px;font-weight:800;letter-spacing:.04em;
+    border:2px solid var(--ink);border-radius:9px;
+    background:var(--ink);color:var(--panel);cursor:pointer;}
+  .now-shot:disabled{opacity:.38;cursor:default;}
+  .now-shot:active:not(:disabled){transform:translateY(1px);}
   /* 戴手套也要按得到，所以整塊都是觸控區，文字跟底色一樣是深色系，
      不要在黃底上用灰字。 */
-  .now-ai{display:flex;align-items:center;justify-content:flex-end;
+  .now-ai{display:flex;align-items:center;
     gap:6px;min-height:32px;cursor:pointer;user-select:none;}
   .now-ai input{width:22px;height:22px;accent-color:var(--ink);margin:0;}
   .now-ai span{font-size:13px;font-weight:800;color:#5a4a06;white-space:nowrap;}
@@ -415,12 +426,14 @@
     #pShoot > .now .now-k{font-size:10px;letter-spacing:.1em;}
     #pShoot > .now .now-v{font-size:20px;}
     #pShoot > .now .now-meta{font-size:11px;margin-top:1px;}
-    /* 橫拍高度吃緊，右欄整個壓扁；麥克風鈕仍保持 40px 以上按得到 */
-    #pShoot > .now .now-side{width:112px;gap:4px;}
-    #pShoot > .now .now-ai{min-height:26px;}
+    /* 橫拍高度吃緊，整條黃色條壓扁；麥克風鈕仍保持 40px 以上按得到 */
+    #pShoot > .now .now-side{width:118px;gap:4px;}
+    #pShoot > .now .now-ctl{gap:8px;margin-top:5px;}
+    #pShoot > .now .now-ai{min-height:40px;}
     #pShoot > .now .now-ai span{font-size:12px;}
     #pShoot > .now .now-ai input{width:19px;height:19px;}
-    #pShoot > .now .now-mic{min-height:40px;font-size:13px;}
+    #pShoot > .now .now-mic{min-height:40px;font-size:13px;padding:0 10px;}
+    #pShoot > .now .now-shot{min-height:40px;font-size:14px;}
     #pShoot > .shutter{grid-area:shutter;margin:0;padding:18px 10px;font-size:18px;}
     /* 橫拍高度很吃緊，備註整塊壓扁，說明文字收起來（直拍時才顯示） */
     #pShoot > .vn{grid-area:vn;margin:0;padding:6px;}
@@ -505,14 +518,20 @@
         <div class="now-k">浮水印的檢查項目</div>
         <div class="now-v" id="nowItem">—</div>
         <div class="now-meta" id="nowMeta">—</div>
+        <div class="now-ctl">
+          <!-- AI 開關要開要關的時機都在拍照當下：辨識一直跳錯就想立刻關掉，
+               不該為了這件事跑去設定頁第 6 區再捲回來。
+               跟設定頁那個是同一個設定，改哪邊都一樣。
+               原本在右上角，位置讓給快門之後移到這裡。 -->
+          <label class="now-ai" id="nowAiWrap">
+            <input id="nowAi" type="checkbox"><span>AI 自動選</span>
+          </label>
+        </div>
       </div>
       <div class="now-side">
-        <!-- AI 開關放在這裡，是因為要開要關的時機都在拍照當下：辨識一直跳錯
-             就想立刻關掉，不該為了這件事跑去設定頁第 6 區再捲回來。
-             跟設定頁那個是同一個設定，改哪邊都一樣。 -->
-        <label class="now-ai" id="nowAiWrap">
-          <input id="nowAi" type="checkbox"><span>AI 自動選</span>
-        </label>
+        <!-- 右上角多一顆小快門（原本 AI 勾選的位置）。底下那顆大的留著，
+             兩顆都按得到——橫拍兩手握著時，右上角這顆比較順手。 -->
+        <button class="now-shot" id="shutter2" type="button" disabled>拍照</button>
         <button class="now-mic" id="vnMic" type="button">🎤 按住說話</button>
       </div>
     </div>
@@ -648,12 +667,21 @@
         </div>
         <div class="field">
           <label>維運區域</label>
-          <input id="sArea" type="text" placeholder="例：新光國小- 屋頂型">
+          <!-- datalist：打開頭幾個字就跳出用過的案場，但照樣可以輸入新的。
+               用原生的而不是 select，是因為新案場一定要能直接打進去。 -->
+          <input id="sArea" type="text" list="areaList" autocomplete="off"
+            placeholder="例：新光國小- 屋頂型">
+          <datalist id="areaList"></datalist>
+          <p class="hint" id="areaHint"></p>
+          <div class="btnrow" id="areaPruneRow" style="margin-top:6px">
+            <button class="b2 b-sm" id="btnAreaPrune" type="button">清掉打錯的案場記錄</button>
+          </div>
         </div>
         <div class="field">
           <label>維運內容</label>
           <input id="sWork" type="text" placeholder="例：Q3定檢">
         </div>
+        <div class="note hidden" id="setState"></div>
         <button class="b1" id="btnSaveSet" type="button" style="width:100%">儲存</button>
       </div>
     </section>
@@ -1416,6 +1444,12 @@ function renderItemBtns(){
 }
 
 /* ═══════════ 相機 ═══════════ */
+/* 兩顆快門：底下那顆大的，和黃色條右上角那顆。
+   停用狀態一定要一起設——只設一顆的話，另一顆看起來還能按，
+   按下去卻沒反應（或對著死掉的串流拍）。 */
+function shutterOff(v){
+  [$("shutter"),$("shutter2")].forEach(function(b){ if(b) b.disabled=!!v; });
+}
 var stream=null, facing="environment", camReady=false;
 /* 同時只能有一個 getUserMedia 在飛。
    iOS 碰到兩個重疊會把它們一起中止，丟 AbortError: The operation was aborted.，
@@ -1435,7 +1469,7 @@ function stopCam(){
   // 關掉相機就一定要把狀態降下來。少了這兩行，畫面已經凍住、快門卻看起來還能按，
   // 按下去是對一條死掉的串流拍照。
   camReady=false;
-  if($("shutter")) $("shutter").disabled=true;
+  shutterOff(true);
 }
 /* 離開 App（切到別的 App、鎖螢幕、來電）時系統會把相機串流收走，回到前景
    不會自己復原。沒有這段的話，回來就是畫面凍住、快門按不動。 */
@@ -1703,7 +1737,7 @@ function startCam(){
   if(camBusy){ camAgain=true; return; }
   camBusy=true; camAgain=false;
   var done=function(){ camBusy=false; if(camAgain) startCam(); };
-  camReady=false; $("shutter").disabled=true; stopCam();
+  camReady=false; shutterOff(true); stopCam();
   var gen=camGen;                                  // stopCam() 已經把它推到最新
   var stale=function(){ return gen!==camGen; };
   if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){
@@ -1729,7 +1763,7 @@ function startCam(){
     });
     return v.play();
   }).then(function(){
-    camReady=true; $("shutter").disabled=false;
+    camReady=true; shutterOff(false);
     $("camMsg").style.display="none"; $("camMsg").dataset.retry="";
     readZoomCaps();
     /* 換鏡頭、相機被收走再回來，都會走到這裡重新拿到一條新的 track。
@@ -2626,7 +2660,7 @@ function shoot(){
   /* 直式時不給拍。遮罩已經蓋住快門，但藍牙遙控器和鍵盤按得到——
      擋在這裡才是真的擋住，而不是只擋住看得見的那條路。 */
   if(rotBlocked()){ renderRotGate(); fb("err"); return; }
-  busy=true; $("shutter").disabled=true;
+  busy=true; shutterOff(true);
 
   var cv=$("work"), clean, pending;
   /* 這一段是同步的。它若丟例外，下面的 promise 鏈根本不會建立，最後那個
@@ -2658,7 +2692,7 @@ function shoot(){
     clean=to224(cv);
     pending=classify(cv);
   }catch(err){
-    busy=false; $("shutter").disabled=!camReady;
+    busy=false; shutterOff(!camReady);
     fb("err");
     // 多半是相機被系統收走了，重開一次比叫使用者自己重新整理實際
     stopCam(); wakeCam();
@@ -2686,6 +2720,8 @@ function shoot(){
       when:when,note:note});
     return new Promise(function(res){ cv.toBlob(res,"image/jpeg",0.85); }).then(function(blob){
       if(!blob) throw new Error("照片產生失敗");
+      // 真的拍了一張，這個案場就一定是真的，記進候選清單
+      rememberArea(S.area);
       var rec={item:curItem,area:S.area,work:S.work,blob:blob,
         time:when.toISOString(),uploaded:false,
         // 之後修改要重蓋浮水印，得知道舊框多大才蓋得掉
@@ -2715,7 +2751,7 @@ function shoot(){
     fb("err");
     alert("拍照失敗："+errText(err)+"\n\n若是空間不足，請先上傳或刪除部分照片。");
   }).then(function(){
-    busy=false; $("shutter").disabled=!camReady;
+    busy=false; shutterOff(!camReady);
   });
 }
 
@@ -4782,6 +4818,88 @@ function initPersist(){
    「未設定X」——那就是真的會建出來的名字。只在旁邊提醒哪一段沒填，
    不要用「請先填…」把整個路徑藏起來：看不到實際名稱的話，
    填錯了也不會發現。 */
+/* ═══════════ 用過的案場 ═══════════
+   打開頭幾個字就把用過的案場跳出來待選。來源併四個：
+
+     1. 自己輸入過的（S.areas，最近用的排最前面）
+     2. 手機裡現有照片記的案場
+     3. 內建範本
+     4. NAS 抓下來的網格與底圖
+
+   後三種不會有錯字，所以一開始就算沒輸入過任何東西，清單也有東西可選。 */
+function knownAreas(){
+  var seen={}, out=[];
+  function add(a){
+    a=String(a==null?"":a).trim();
+    if(!a||seen[a]) return;
+    seen[a]=1; out.push(a);
+  }
+  (S.areas||[]).forEach(add);     // 最近輸入過的排最前面
+  var rest=[];
+  photos.forEach(function(p){ if(p.area) rest.push(p.area); });
+  Object.keys(SEEDS).forEach(function(k){ rest.push(k); });
+  Object.keys(gridPub).forEach(function(k){
+    var g=gridPub[k]; if(g&&g.area) rest.push(g.area);
+  });
+  trcAreas().forEach(function(k){ rest.push(k); });
+  rest.sort().forEach(add);
+  return out;
+}
+function renderAreaList(){
+  var dl=$("areaList");
+  if(!dl) return;
+  var list=knownAreas();
+  dl.innerHTML="";
+  list.forEach(function(a){
+    var o=document.createElement("option"); o.value=a; dl.appendChild(o);
+  });
+  var typed=(S.areas||[]).length;
+  $("areaHint").textContent=list.length
+    ? "打開頭幾個字就會跳出用過的案場（目前 "+list.length+" 個）。新案場直接打進去就好。"
+    : "還沒有用過的案場。直接輸入，之後就會記起來。";
+  // 沒有自己輸入過的記錄就沒什麼好清的
+  $("areaPruneRow").classList.toggle("hidden",!typed);
+}
+/* 記住輸入過的案場。只在「儲存」和「真的拍了一張」時記——
+   每打一個字就記的話，打到一半的半截字會全部變成選項。 */
+function rememberArea(a){
+  a=String(a==null?"":a).trim();
+  if(!a) return;
+  var list=(S.areas||[]).filter(function(x){ return x!==a; });
+  list.unshift(a);
+  S.areas=list.slice(0,40);
+  writeJSON(SET_KEY,S);
+  renderAreaList();
+}
+/* 打錯字也會被記住，而且之後可能被選到——那會做出一個錯的資料夾，
+   跟先前上傳跑錯案場是同一類問題：看起來正常，錯了也不會有人發現。
+
+   判斷「有在用」的依據是客觀的：有照片、有網格、或有底圖。
+   都沒有的多半就是打錯的那一筆。目前設定用的那個一律留著。 */
+function areaInUse(a){
+  if(a===String(S.area||"").trim()) return true;
+  if(photos.some(function(p){ return p.area===a; })) return true;
+  if(seedFor(a)) return true;
+  var pub=gridPub[gridKey(a)];
+  if(pub&&(pub.blocks||[]).length) return true;
+  if(diagramFor(a)) return true;
+  return false;
+}
+function pruneAreas(){
+  var all=S.areas||[];
+  var keep=all.filter(areaInUse);
+  var gone=all.filter(function(a){ return keep.indexOf(a)<0; });
+  if(!gone.length){
+    setNote($("setState"),"<b>沒有要清的。</b>記起來的案場都還有照片、網格或底圖。","ok");
+    return;
+  }
+  if(!confirm("要清掉這 "+gone.length+" 筆沒有照片也沒有圖的案場記錄嗎？\n\n"+
+      gone.join("\n")+"\n\n（只是不再跳出來待選，不會動到任何照片或 NAS 上的東西）")) return;
+  S.areas=keep; writeJSON(SET_KEY,S); renderAreaList();
+  setNote($("setState"),"<b>已清掉 "+gone.length+" 筆：</b>"+esc(gone.join("、"))+
+    "。照片和 NAS 上的東西都沒有動到。","ok");
+}
+
 function renderPathPreview(){
   $("pathPreview").textContent=nasPath()+"/";
   var miss=[];
@@ -4808,6 +4926,7 @@ function renderItemsPreview(){
 }
 function fillForms(){
   $("sArea").value=S.area; $("sWork").value=S.work;
+  renderAreaList();
   $("sWho").value=S.who||""; $("sExclude").value=(S.exclude||[]).join("、");
   $("sModel").value=S.model;
   $("nUser").value=NAS.user;
@@ -4869,8 +4988,12 @@ $("btnSaveSet").addEventListener("click",function(){
      「這張會被蓋上什麼」——改了設定卻還顯示舊案場，等於照著錯的資訊拍。
      維運區域還決定上傳的資料夾，這一行停在舊值特別容易誤判。 */
   renderNow();
+  // 存下去才記進候選清單：打到一半的半截字不該變成選項
+  rememberArea(S.area);
+  $("setState").classList.add("hidden");
   alert("已儲存。");
 });
+$("btnAreaPrune").addEventListener("click",pruneAreas);
 $("sArea").addEventListener("input",function(){
   S.area=$("sArea").value.trim(); renderPathPreview(); renderNow();
 });
@@ -5153,7 +5276,7 @@ Array.prototype.forEach.call(document.querySelectorAll(".tab"),function(t){
 });
 
 /* ═══════════ 離線快取 ═══════════ */
-var APP_VERSION="2026-12-08a";
+var APP_VERSION="2026-12-08c";
 $("ver").textContent="版本 "+APP_VERSION;
 
 function initSW(){
@@ -5217,6 +5340,7 @@ $("btnSwUpdate").addEventListener("click",function(){
 
 /* ═══════════ 啟動 ═══════════ */
 $("shutter").addEventListener("click",shoot);
+$("shutter2").addEventListener("click",shoot);
 /* 點取景畫面就拍照。面積比快門鍵大得多，戴手套好按；遙控器若是以指標
    （滑鼠／游標）身分連上手機的，這一點也會被當成點擊而能拍照——鍵盤那條路
    走不通時，這是唯一還可能通的。變焦按鈕在畫面上，要排除掉，不然按 0.5×
@@ -5412,6 +5536,8 @@ window.__pv={
   _setNasUrl:function(u){ NAS_URL=u; },
   get nasUrl(){ return NAS_URL; }, get nasPath(){ return nasPath(); },
   _nasPathFor:nasPathFor, _destOf:destOf,
+  _knownAreas:knownAreas, _rememberArea:rememberArea, _pruneAreas:pruneAreas,
+  _areaInUse:areaInUse,
   _openEdit:openEdit, _closeEdit:closeEdit, _saveEdit:saveEdit, _restamp:restamp,
   _markUploaded:function(id){
     var p=photos.filter(function(x){return x.id===id;})[0];
