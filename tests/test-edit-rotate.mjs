@@ -513,6 +513,64 @@ console.log('\n── 11. 直式被擋時，小快門也不能拍 ──');
   await ctx.close();
 }
 
+console.log('\n── 12. 橫拍時分頁列排到最下面 ──');
+{
+  /* 分頁列在上面會吃掉取景的高度，而且橫拍兩手握著時拇指在下緣。
+     只動拍照頁——其他頁內容很長，分頁列排在後面要捲到最底才按得到。 */
+  const { ctx, page, errors } = await open({ w: 900, h: 430 });
+  const L = await page.evaluate(() => {
+    const t = document.querySelector('.tabs').getBoundingClientRect();
+    const c = document.getElementById('camBox').getBoundingClientRect();
+    const s = document.getElementById('shutter').getBoundingClientRect();
+    return { tabTop: Math.round(t.top), tabBottom: Math.round(t.bottom),
+             camTop: Math.round(c.top), shotBottom: Math.round(s.bottom),
+             vh: window.innerHeight,
+             docH: document.documentElement.scrollHeight,
+             cls: document.body.classList.contains('shoot-on') };
+  });
+  console.log('     ' + JSON.stringify(L));
+  ok('body 掛上 shoot-on', L.cls === true);
+  ok('分頁列在取景框下面', L.tabTop >= L.camTop, JSON.stringify(L));
+  ok('分頁列在快門下面（最底下那一排）', L.tabTop >= L.shotBottom - 1, JSON.stringify(L));
+  ok('分頁列還在畫面內', L.tabBottom <= L.vh + 1, JSON.stringify(L));
+  ok('整頁還是不需要捲動', L.docH <= L.vh + 2, `docH=${L.docH} vh=${L.vh}`);
+
+  // 排到下面還是要按得到（之前遮罩蓋住分頁列踩過一次）
+  await page.click('.tab[data-p="pSet"]'); await page.waitForTimeout(400);
+  ok('排到下面照樣按得到',
+     await page.evaluate(() => document.getElementById('pSet').classList.contains('on')));
+  ok('離開拍照頁就拿掉 shoot-on',
+     await page.evaluate(() => !document.body.classList.contains('shoot-on')));
+
+  // 其他頁不套用：內容很長，分頁列要留在上面
+  const other = await page.evaluate(() => {
+    const t = document.querySelector('.tabs').getBoundingClientRect();
+    const p = document.getElementById('pSet').getBoundingClientRect();
+    return { tabTop: Math.round(t.top), pageTop: Math.round(p.top) };
+  });
+  console.log('     設定頁：' + JSON.stringify(other));
+  ok('設定頁的分頁列還在上面', other.tabTop <= other.pageTop, JSON.stringify(other));
+
+  await page.click('.tab[data-p="pShoot"]'); await page.waitForTimeout(400);
+  ok('回到拍照頁又排到下面',
+     await page.evaluate(() => document.body.classList.contains('shoot-on')));
+  ok('沒有 pageerror', errors.length === 0, errors.slice(0, 3).join(' | '));
+  await ctx.close();
+}
+
+console.log('\n── 13. 直拍不改動分頁列位置 ──');
+{
+  const { ctx, page } = await open({ w: 390, h: 844, skipRot: true });
+  const P = await page.evaluate(() => {
+    const t = document.querySelector('.tabs').getBoundingClientRect();
+    const c = document.getElementById('camBox').getBoundingClientRect();
+    return { tabTop: Math.round(t.top), camTop: Math.round(c.top) };
+  });
+  console.log('     ' + JSON.stringify(P));
+  ok('直拍時分頁列仍在取景框上面', P.tabTop < P.camTop, JSON.stringify(P));
+  await ctx.close();
+}
+
 console.log('\n════════════════════════');
 console.log(`  通過 ${pass} / 失敗 ${fail}`);
 console.log('════════════════════════');

@@ -406,6 +406,10 @@
     header{display:none;}
     .tabs{gap:5px;margin-bottom:6px;}
     .tab{padding:7px 4px;font-size:12px;}
+    /* 拍照頁把分頁列排到最下面：取景範圍往上延伸，拇指也按得到。
+       只動拍照頁——其他頁內容很長，分頁列排在後面要捲到底才按得到。 */
+    body.shoot-on .wrap{display:flex;flex-direction:column;}
+    body.shoot-on .tabs{order:99;margin:6px 0 0;}
 
     #pShoot.on{
       display:grid;
@@ -5249,6 +5253,15 @@ function onTabShoot(){
   // 進拍照頁才鎖橫式；離開就放開，設定和描圖頁直式比較好用
   if(on) tryLockLandscape(); else rotUnlock();
   renderRotGate();
+  /* 橫拍時分頁列移到畫面最下面，取景範圍可以往上延伸，拇指也按得到。
+     只有拍照頁這樣排：照片／設定／描圖那幾頁很長，分頁列排在內容後面
+     要捲到最底才按得到。CSS 沒辦法往回選到前面的兄弟元素，所以用
+     body 上的 class 當開關。 */
+  document.body.classList.toggle("shoot-on",on);
+  /* 按住說話只在拍照頁有意義，換頁就把麥克風放掉。
+     這一行要擺在閃光燈那段之前：底下有 return，沒有閃光燈的手機
+     （多數 iPhone）會直接跳出去，麥克風就一直開著。 */
+  if(!on) vnStop();
   /* 閃光燈只在看得到取景畫面的時候亮。
      離開拍照頁就滅掉——屋頂上忘記關會一路燒電池還發燙，而且按鈕不在
      眼前，根本不會想到燈還開著。回到拍照頁再自己點回來（torchWanted
@@ -5257,8 +5270,6 @@ function onTabShoot(){
   var t=videoTrack();
   if(!t||!t.applyConstraints) return;
   t.applyConstraints({advanced:[{torch:on&&torchWanted}]}).catch(function(){});
-  // 按住說話也只在拍照頁有意義，換頁就把麥克風放掉
-  if(!on) vnStop();
 }
 Array.prototype.forEach.call(document.querySelectorAll(".tab"),function(t){
   t.addEventListener("click",function(){
@@ -5276,7 +5287,7 @@ Array.prototype.forEach.call(document.querySelectorAll(".tab"),function(t){
 });
 
 /* ═══════════ 離線快取 ═══════════ */
-var APP_VERSION="2026-12-08c";
+var APP_VERSION="2026-12-08d";
 $("ver").textContent="版本 "+APP_VERSION;
 
 function initSW(){
@@ -5514,7 +5525,8 @@ fillForms();
 renderNow(); renderItemBtns();
 initVoiceNote();
 renderTorch();   // 還沒拿到相機，先把「不支援」的說明寫上；startCam 之後會再更新
-renderRotGate(); tryLockLandscape();
+// 開啟時就停在拍照頁，所以 body 的 shoot-on 要先掛上（橫拍的分頁列靠它排到下面）
+onTabShoot();
 refreshPhotos();
 Promise.all([loadGrids(),loadDiagramCache()]).then(renderDgmState);
 initPersist();
