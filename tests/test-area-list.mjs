@@ -223,6 +223,67 @@ console.log('\n── 9. 記錄撐不爆（上限 40 筆） ──');
   await ctx.close();
 }
 
+console.log('\n── 10. 維運內容也是同一套下拉 ──');
+{
+  /* 資料夾名是 區域_內容_日期，維運內容打錯一樣會做出錯的資料夾。
+     來源比案場少兩種：維運內容沒有網格也沒有底圖。 */
+  const { ctx, page, errors } = await open();
+  const f = await page.evaluate(() => {
+    const el = document.getElementById('sWork');
+    return { tag: el.tagName.toLowerCase(), list: el.getAttribute('list'),
+             hasDatalist: !!document.getElementById('workList') };
+  });
+  ok('是 input 接 datalist', f.tag === 'input' && f.list === 'workList'
+     && f.hasDatalist, JSON.stringify(f));
+
+  await page.click('.tab[data-p="pSet"]'); await page.waitForTimeout(300);
+  ok('一開始沒有記錄，清除鈕收起來', await page.isHidden('#workPruneRow'));
+
+  await page.fill('#sWork', 'Q4定檢'); await page.waitForTimeout(120);
+  await page.click('#btnSaveSet'); await page.waitForTimeout(450);
+  const w = await page.evaluate(() =>
+    [...document.querySelectorAll('#workList option')].map(o => o.value));
+  console.log('     ' + JSON.stringify(w));
+  ok('存了就記起來', w.indexOf('Q4定檢') >= 0, JSON.stringify(w));
+  ok('清除鈕出現了', await page.isVisible('#workPruneRow'));
+  const hint = await page.textContent('#workHint');
+  ok('說明寫出目前有幾個', /\d+ 個/.test(hint), hint);
+  ok('沒有 pageerror', errors.length === 0, errors.slice(0, 3).join(' | '));
+  await ctx.close();
+}
+
+console.log('\n── 11. 維運內容的「有在用」只看照片和目前設定 ──');
+{
+  const { ctx, page } = await open();
+  await shootAt(page, '某案場');   // 會用到當下的維運內容
+  await page.click('.tab[data-p="pSet"]'); await page.waitForTimeout(300);
+  const usedWork = await page.evaluate(() => window.__pv.photos[0].work);
+  for (const w of ['打錯的內容甲', '打錯的內容乙']) {
+    await page.fill('#sWork', w); await page.waitForTimeout(120);
+    await page.click('#btnSaveSet'); await page.waitForTimeout(350);
+  }
+  // 停回有照片在用的那個，免得「目前設定用的」把要清的留下來
+  await page.fill('#sWork', usedWork); await page.waitForTimeout(120);
+  await page.click('#btnSaveSet'); await page.waitForTimeout(400);
+
+  const use = await page.evaluate((uw) => ({
+    photo: window.__pv._workInUse(uw),
+    typo: window.__pv._workInUse('打錯的內容甲')
+  }), usedWork);
+  console.log('     ' + JSON.stringify(use));
+  ok('有照片在用的算在用', use.photo === true);
+  ok('沒照片的不算在用', use.typo === false);
+
+  await page.click('#btnWorkPrune'); await page.waitForTimeout(600);
+  const after = await page.evaluate(() => window.__pv.set.works || []);
+  console.log('     清之後：' + JSON.stringify(after));
+  ok('打錯的清掉了', after.indexOf('打錯的內容甲') < 0
+     && after.indexOf('打錯的內容乙') < 0, JSON.stringify(after));
+  ok('有照片在用的留著', after.indexOf(usedWork) >= 0, JSON.stringify(after));
+  ok('照片一張都沒少', (await page.evaluate(() => window.__pv.photos.length)) === 1);
+  await ctx.close();
+}
+
 console.log('\n════════════════════════');
 console.log(`  通過 ${pass} / 失敗 ${fail}`);
 console.log('════════════════════════');

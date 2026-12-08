@@ -165,6 +165,18 @@ console.log('\n── 2. 改了項目，浮水印要跟著重蓋 ──');
      JSON.stringify(fit));
   ok('橫拍時不需要捲動就看得完', fit.scroll === false, JSON.stringify(fit));
 
+  /* 卡片底色要是不透明的。先前寫 background:var(--paper)，而 --paper
+     從來沒定義過＝無效值＝透明，底下的頁面內容會透出來跟欄位疊在一起。 */
+  const bg = await page.evaluate(() => {
+    const c = getComputedStyle(document.querySelector('#edit .ovl-card')).backgroundColor;
+    const m = /rgba?\(([^)]+)\)/.exec(c);
+    const v = m ? m[1].split(',').map(x => parseFloat(x)) : [];
+    return { css: c, alpha: v.length > 3 ? v[3] : 1 };
+  });
+  console.log('     卡片底色：' + JSON.stringify(bg));
+  ok('卡片底色不是透明的', bg.alpha === 1 && bg.css !== 'rgba(0, 0, 0, 0)',
+     JSON.stringify(bg));
+
   await page.selectOption('#edItem', '逆變器'); await page.waitForTimeout(150);
   await page.click('#btnEdSave');
   await page.waitForFunction(() => !document.getElementById('edit').classList.contains('on'),
@@ -568,6 +580,115 @@ console.log('\n── 13. 直拍不改動分頁列位置 ──');
   });
   console.log('     ' + JSON.stringify(P));
   ok('直拍時分頁列仍在取景框上面', P.tabTop < P.camTop, JSON.stringify(P));
+  await ctx.close();
+}
+
+console.log('\n── 14. 上傳前也能改維運區域與維運內容 ──');
+{
+  /* 這兩樣決定資料夾名（區域_內容_民國年日期），所以改了之後資料夾要跟著變，
+     浮水印也要重蓋——照片上寫 A 場、卻傳到 B 場的資料夾是最糟的情況。 */
+  const { ctx, page, errors, ups } = await open();
+  await shootOne(page, '拍錯的案場', '拍錯的內容', '模組');
+  const id = await page.evaluate(() => window.__pv.photos[0].id);
+  const sumBefore = await boxSum(page, id);
+
+  await page.click('.tab[data-p="pShots"]'); await page.waitForTimeout(400);
+  await page.click('.thumb .edit'); await page.waitForTimeout(400);
+  ok('帶出目前的維運區域', (await page.inputValue('#edArea')) === '拍錯的案場',
+     await page.inputValue('#edArea'));
+  ok('帶出目前的維運內容', (await page.inputValue('#edWork')) === '拍錯的內容',
+     await page.inputValue('#edWork'));
+  ok('區域欄接上案場候選清單',
+     (await page.getAttribute('#edArea', 'list')) === 'areaList');
+  ok('內容欄接上內容候選清單',
+     (await page.getAttribute('#edWork', 'list')) === 'workList');
+
+  await page.fill('#edArea', '正確的案場');
+  await page.fill('#edWork', '正確的內容');
+  await page.fill('#edDate', '2026-03-07');
+  await page.click('#btnEdSave');
+  await page.waitForFunction(() => !document.getElementById('edit').classList.contains('on'),
+    null, { timeout: 20000 });
+  await page.waitForTimeout(500);
+
+  const rec = await page.evaluate(() => {
+    const p = window.__pv.photos[0];
+    return { area: p.area, work: p.work, dest: window.__pv._destOf(p) };
+  });
+  console.log('     ' + JSON.stringify(rec));
+  ok('記錄的區域改了', rec.area === '正確的案場', JSON.stringify(rec));
+  ok('記錄的內容改了', rec.work === '正確的內容', JSON.stringify(rec));
+  ok('資料夾三段都跟著變',
+     /\/正確的案場_正確的內容_1150307$/.test(rec.dest), rec.dest);
+
+  // 浮水印要真的重畫過，不是只改記錄
+  const sumAfter = await boxSum(page, id);
+  ok('浮水印重畫了', sumBefore !== sumAfter,
+     JSON.stringify({ sumBefore, sumAfter }));
+
+  // 在對話框裡打的新案場／新內容也要記起來
+  const mem = await page.evaluate(() => ({
+    a: window.__pv.set.areas || [], w: window.__pv.set.works || [] }));
+  ok('新案場記進候選清單', mem.a.indexOf('正確的案場') >= 0, JSON.stringify(mem.a));
+  ok('新內容記進候選清單', mem.w.indexOf('正確的內容') >= 0, JSON.stringify(mem.w));
+
+  // 實際上傳要進改過的那個資料夾
+  await page.click('.tab[data-p="pSet"]'); await page.waitForTimeout(250);
+  await page.fill('#nUser', 'u'); await page.fill('#nPass', 'p');
+  await page.click('#btnNasSave'); await page.waitForTimeout(400);
+  await page.click('.tab[data-p="pShots"]'); await page.waitForTimeout(300);
+  await page.click('#btnSelAll'); await page.waitForTimeout(300);
+  await page.click('#btnUpload'); await page.waitForTimeout(3000);
+  console.log('     ' + JSON.stringify(ups.map(u => u.path)));
+  ok('上傳進改過的資料夾',
+     ups.length === 1 && /\/正確的案場_正確的內容_1150307$/.test(ups[0].path),
+     JSON.stringify(ups));
+  ok('沒有 pageerror', errors.length === 0, errors.slice(0, 3).join(' | '));
+  await ctx.close();
+}
+
+console.log('\n── 15. 區域改短了，框不能縮到露出舊字 ──');
+{
+  /* 框寬是由最長那一行決定的。長案場名改成短的，框會想變窄——
+     但舊框還在底下，縮回去就會露出半截舊字。minW 要擋住。 */
+  const { ctx, page } = await open();
+  await shootOne(page, '高雄三民國小-風雨球場屋頂型區域名稱很長', '例行維護保養', '模組');
+  const id = await page.evaluate(() => window.__pv.photos[0].id);
+  const wide = await boxEdges(page, id);
+
+  await page.click('.tab[data-p="pShots"]'); await page.waitForTimeout(400);
+  await page.click('.thumb .edit'); await page.waitForTimeout(400);
+  await page.fill('#edArea', '甲');
+  await page.click('#btnEdSave');
+  await page.waitForFunction(() => !document.getElementById('edit').classList.contains('on'),
+    null, { timeout: 20000 });
+  await page.waitForTimeout(500);
+
+  const narrow = await boxEdges(page, id);
+  console.log(`     框右緣：改前 ${wide.right}　改後 ${narrow.right}`);
+  ok('框沒有縮回去', narrow.right >= wide.right - 2,
+     JSON.stringify({ wide: wide.right, narrow: narrow.right }));
+
+  // 框裡不該還留著舊的長案場名——深色像素要變少
+  const dark = (pid) => page.evaluate(async (i2) => {
+    const p = window.__pv.photos.filter(x => x.id === i2)[0];
+    const im = await createImageBitmap(p.blob);
+    const cv = document.createElement('canvas');
+    cv.width = im.width; cv.height = im.height;
+    const c = cv.getContext('2d'); c.drawImage(im, 0, 0);
+    const u = Math.max(cv.width, cv.height) / 1000;
+    const pad = Math.round(24 * u);
+    const x = Math.round(18 * u) + pad;
+    const y = cv.height - Math.round(18 * u) - Math.round(p.box.h) + pad;
+    const d = c.getImageData(x, y, Math.round(p.box.w) - pad * 2,
+                             Math.round(p.box.h) - pad * 2).data;
+    let n = 0;
+    for (let i = 0; i < d.length; i += 4) if (d[i] < 140 && d[i + 1] < 140) n++;
+    return n;
+  }, pid);
+  const after = await dark(id);
+  console.log('     框裡深色像素（改後）：' + after);
+  ok('框裡有字（不是整片空白）', after > 500, String(after));
   await ctx.close();
 }
 

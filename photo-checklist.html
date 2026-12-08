@@ -160,7 +160,9 @@
   .ovl{position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.82);
     display:none;place-items:center;padding:16px;}
   .ovl.on{display:grid;}
-  .ovl-card{background:var(--paper);border:2px solid var(--ink);border-radius:12px;
+  /* 底色用 --panel。先前寫的是 --paper，但那個變數從來沒定義過，
+     所以 background 是無效值＝整張卡片透明，底下的頁面內容會透出來。 */
+  .ovl-card{background:var(--panel);border:2px solid var(--ink);border-radius:12px;
     padding:18px;max-width:420px;width:100%;box-shadow:0 10px 40px rgba(0,0,0,.5);}
   .ovl-card h3{margin:0 0 8px;font-size:18px;font-weight:800;}
   /* 修改對話框要塞得進橫拍的矮畫面，超過就自己捲 */
@@ -173,10 +175,13 @@
     color:var(--ink);}
   @media (orientation:landscape) and (max-height:600px){
     /* 橫拍：左圖右欄位，不然按鈕會被推到畫面外 */
-    #edit .ovl-card{max-width:820px;padding:12px;}
+    #edit .ovl-card{max-width:920px;padding:12px;}
     #edit .ovl-card h3{font-size:16px;margin-bottom:6px;}
-    .ed-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);
+    .ed-grid{display:grid;grid-template-columns:minmax(0,0.9fr) minmax(0,1.5fr);
       gap:12px;align-items:start;}
+    /* 五個欄位直排會把存檔鈕推出畫面，所以排成兩欄，備註佔一整列 */
+    .ed-fields{display:grid;grid-template-columns:1fr 1fr;gap:0 10px;}
+    .ed-fields .field:last-child{grid-column:1 / -1;}
     .ed-prev{margin-bottom:0;}
     .ed-prev img{max-height:none;}
     #edit .field{margin-bottom:8px;}
@@ -683,7 +688,15 @@
         </div>
         <div class="field">
           <label>維運內容</label>
-          <input id="sWork" type="text" placeholder="例：Q3定檢">
+          <!-- 跟維運區域同一套：打開頭就跳出用過的，新的照樣打得進去。
+               它也是資料夾名的一段，打錯一樣會做出錯的資料夾。 -->
+          <input id="sWork" type="text" list="workList" autocomplete="off"
+            placeholder="例：Q3定檢">
+          <datalist id="workList"></datalist>
+          <p class="hint" id="workHint"></p>
+          <div class="btnrow" id="workPruneRow" style="margin-top:6px">
+            <button class="b2 b-sm" id="btnWorkPrune" type="button">清掉打錯的維運內容記錄</button>
+          </div>
         </div>
         <div class="note hidden" id="setState"></div>
         <button class="b1" id="btnSaveSet" type="button" style="width:100%">儲存</button>
@@ -1151,8 +1164,15 @@
         <div class="field">
           <label>拍攝日期</label>
           <input id="edDate" type="date">
-          <p class="hint">決定上傳到哪個資料夾（區域_內容_民國年日期），也會重蓋在照片上。
-            時分秒沿用原本拍的那一刻。</p>
+          <p class="hint">時分秒沿用原本拍的那一刻。</p>
+        </div>
+        <div class="field">
+          <label>維運區域</label>
+          <input id="edArea" type="text" list="areaList" autocomplete="off">
+        </div>
+        <div class="field">
+          <label>維運內容</label>
+          <input id="edWork" type="text" list="workList" autocomplete="off">
         </div>
         <div class="field">
           <label>檢查項目</label>
@@ -1169,8 +1189,9 @@
       <button class="b1" id="btnEdSave" type="button">存檔並重蓋浮水印</button>
       <button class="b2" id="btnEdCancel" type="button">取消</button>
     </div>
-    <p class="hint">重蓋會把照片重新壓一次，改越多次畫質會慢慢變差一點點。
-      維運區域和維運內容不能在這裡改——它們在浮水印上佔的寬度會影響整個框。</p>
+    <p class="hint">四樣都會重蓋在照片上。<b>維運區域、維運內容、日期</b>還決定
+      上傳到哪個資料夾（區域_內容_民國年日期）。<br>
+      重蓋會把照片重新壓一次，改越多次畫質會慢慢變差一點點。</p>
   </div>
 </div>
 
@@ -1936,6 +1957,9 @@ function restamp(p,next){
     cv.getContext("2d").drawImage(im,0,0);
     var old=p.box||stamp(cv,{area:p.area,work:p.work,item:p.item,
       when:p.time,note:p.note,measure:true});
+    /* 區域和內容改了之後框可能變寬也可能變窄，兩邊 minW/minH 都接得住：
+       變寬的話新框整個蓋過舊框；變窄的話 minW 讓它維持舊寬度，
+       寧可框裡多留白，也不要露出半截舊字。 */
     /* 先用不透明白把舊框整個填掉，再畫新的。
        框的底色是 86% 不透明，直接畫上去的話舊框那層會透出來——
        新舊兩行字疊在一起，看起來像重影，讀的人分不出哪個才算數。
@@ -1947,7 +1971,7 @@ function restamp(p,next){
     roundRect(ctx,18*u,cv.height-old.h-18*u,old.w,old.h,10*u);
     ctx.fill();
     ctx.restore();
-    var box=stamp(cv,{area:p.area,work:p.work,item:next.item,
+    var box=stamp(cv,{area:next.area,work:next.work,item:next.item,
       when:next.time,note:next.note,minW:old.w,minH:old.h});
     return new Promise(function(res,rej){
       // 0.92 比原本存檔的 0.85 高：每改一次就重壓一次，壓太低會一次比一次糊
@@ -2724,8 +2748,8 @@ function shoot(){
       when:when,note:note});
     return new Promise(function(res){ cv.toBlob(res,"image/jpeg",0.85); }).then(function(blob){
       if(!blob) throw new Error("照片產生失敗");
-      // 真的拍了一張，這個案場就一定是真的，記進候選清單
-      rememberArea(S.area);
+      // 真的拍了一張，這個案場和內容就一定是真的，記進候選清單
+      rememberArea(S.area); rememberWork(S.work);
       var rec={item:curItem,area:S.area,work:S.work,blob:blob,
         time:when.toISOString(),uploaded:false,
         // 之後修改要重蓋浮水印，得知道舊框多大才蓋得掉
@@ -2849,7 +2873,11 @@ function openEdit(p){
   edId=p.id;
   $("edImg").src=thumbURL(p);
   $("edDate").value=edFmtDateInput(new Date(p.time));
+  $("edArea").value=p.area||"";
+  $("edWork").value=p.work||"";
   $("edNote").value=p.note||"";
+  // 候選清單要是最新的（可能剛拍了新案場的照片）
+  renderAreaList(); renderWorkList();
   var sel=$("edItem");
   sel.innerHTML="";
   // 現有清單＋這張自己的項目（可能是舊清單留下來的，不列就會被默默改掉）
@@ -2881,13 +2909,17 @@ function saveEdit(){
     setNote($("edState"),"<b>日期不合法。</b>","warn"); return Promise.resolve();
   }
   var next={item:$("edItem").value,note:$("edNote").value.trim(),
+            area:$("edArea").value.trim(),work:$("edWork").value.trim(),
             time:when.toISOString()};
   $("btnEdSave").disabled=true;
   setNote($("edState"),"<b>重蓋浮水印中…</b>");
   return restamp(p,next).then(function(r){
     p.blob=r.blob; p.box=r.box;
     p.item=next.item; p.time=next.time;
+    p.area=next.area; p.work=next.work;
     if(next.note) p.note=next.note; else delete p.note;
+    // 在這裡打的新案場／新內容也要記起來，下次才跳得出來
+    rememberArea(next.area); rememberWork(next.work);
     return dbPut(p);
   }).then(function(){
     // 縮圖的 objectURL 還指著舊的 blob，不丟掉會一直顯示改之前那張
@@ -4864,16 +4896,69 @@ function renderAreaList(){
   // 沒有自己輸入過的記錄就沒什麼好清的
   $("areaPruneRow").classList.toggle("hidden",!typed);
 }
-/* 記住輸入過的案場。只在「儲存」和「真的拍了一張」時記——
-   每打一個字就記的話，打到一半的半截字會全部變成選項。 */
-function rememberArea(a){
-  a=String(a==null?"":a).trim();
-  if(!a) return;
-  var list=(S.areas||[]).filter(function(x){ return x!==a; });
-  list.unshift(a);
-  S.areas=list.slice(0,40);
+/* 記住輸入過的值。只在「儲存」和「真的拍了一張」時記——
+   每打一個字就記的話，打到一半的半截字會全部變成選項。
+   最近用的排最前面，重複的移到前面而不是多一筆，上限 40 筆。 */
+function pushRecent(key,v){
+  v=String(v==null?"":v).trim();
+  if(!v) return false;
+  var list=(S[key]||[]).filter(function(x){ return x!==v; });
+  list.unshift(v);
+  S[key]=list.slice(0,40);
   writeJSON(SET_KEY,S);
-  renderAreaList();
+  return true;
+}
+function rememberArea(a){ if(pushRecent("areas",a)) renderAreaList(); }
+
+/* ── 用過的維運內容 ──
+   跟案場同一套，只是來源少兩種：維運內容沒有網格也沒有底圖，
+   所以只有「自己輸入過的」和「現有照片記的」。 */
+function knownWorks(){
+  var seen={}, out=[];
+  function add(w){
+    w=String(w==null?"":w).trim();
+    if(!w||seen[w]) return;
+    seen[w]=1; out.push(w);
+  }
+  (S.works||[]).forEach(add);
+  var rest=[];
+  photos.forEach(function(p){ if(p.work) rest.push(p.work); });
+  rest.sort().forEach(add);
+  return out;
+}
+function renderWorkList(){
+  var dl=$("workList");
+  if(!dl) return;
+  var list=knownWorks();
+  dl.innerHTML="";
+  list.forEach(function(w){
+    var o=document.createElement("option"); o.value=w; dl.appendChild(o);
+  });
+  $("workHint").textContent=list.length
+    ? "打開頭幾個字就會跳出用過的維運內容（目前 "+list.length+" 個）。新的直接打進去就好。"
+    : "還沒有用過的維運內容。直接輸入，之後就會記起來。";
+  $("workPruneRow").classList.toggle("hidden",!(S.works||[]).length);
+}
+function rememberWork(w){ if(pushRecent("works",w)) renderWorkList(); }
+/* 維運內容沒有網格也沒有底圖可以當證據，所以「有在用」只看兩件事：
+   目前設定正在用、或是有照片真的用了它。 */
+function workInUse(w){
+  if(w===String(S.work||"").trim()) return true;
+  return photos.some(function(p){ return p.work===w; });
+}
+function pruneWorks(){
+  var all=S.works||[];
+  var keep=all.filter(workInUse);
+  var gone=all.filter(function(w){ return keep.indexOf(w)<0; });
+  if(!gone.length){
+    setNote($("setState"),"<b>沒有要清的。</b>記起來的維運內容都還有照片在用。","ok");
+    return;
+  }
+  if(!confirm("要清掉這 "+gone.length+" 筆沒有照片在用的維運內容記錄嗎？\n\n"+
+      gone.join("\n")+"\n\n（只是不再跳出來待選，不會動到任何照片或 NAS 上的東西）")) return;
+  S.works=keep; writeJSON(SET_KEY,S); renderWorkList();
+  setNote($("setState"),"<b>已清掉 "+gone.length+" 筆：</b>"+esc(gone.join("、"))+
+    "。照片和 NAS 上的東西都沒有動到。","ok");
 }
 /* 打錯字也會被記住，而且之後可能被選到——那會做出一個錯的資料夾，
    跟先前上傳跑錯案場是同一類問題：看起來正常，錯了也不會有人發現。
@@ -4930,7 +5015,7 @@ function renderItemsPreview(){
 }
 function fillForms(){
   $("sArea").value=S.area; $("sWork").value=S.work;
-  renderAreaList();
+  renderAreaList(); renderWorkList();
   $("sWho").value=S.who||""; $("sExclude").value=(S.exclude||[]).join("、");
   $("sModel").value=S.model;
   $("nUser").value=NAS.user;
@@ -4993,11 +5078,12 @@ $("btnSaveSet").addEventListener("click",function(){
      維運區域還決定上傳的資料夾，這一行停在舊值特別容易誤判。 */
   renderNow();
   // 存下去才記進候選清單：打到一半的半截字不該變成選項
-  rememberArea(S.area);
+  rememberArea(S.area); rememberWork(S.work);
   $("setState").classList.add("hidden");
   alert("已儲存。");
 });
 $("btnAreaPrune").addEventListener("click",pruneAreas);
+$("btnWorkPrune").addEventListener("click",pruneWorks);
 $("sArea").addEventListener("input",function(){
   S.area=$("sArea").value.trim(); renderPathPreview(); renderNow();
 });
@@ -5287,7 +5373,7 @@ Array.prototype.forEach.call(document.querySelectorAll(".tab"),function(t){
 });
 
 /* ═══════════ 離線快取 ═══════════ */
-var APP_VERSION="2026-12-08d";
+var APP_VERSION="2026-12-08e";
 $("ver").textContent="版本 "+APP_VERSION;
 
 function initSW(){
@@ -5550,6 +5636,8 @@ window.__pv={
   _nasPathFor:nasPathFor, _destOf:destOf,
   _knownAreas:knownAreas, _rememberArea:rememberArea, _pruneAreas:pruneAreas,
   _areaInUse:areaInUse,
+  _knownWorks:knownWorks, _rememberWork:rememberWork, _pruneWorks:pruneWorks,
+  _workInUse:workInUse,
   _openEdit:openEdit, _closeEdit:closeEdit, _saveEdit:saveEdit, _restamp:restamp,
   _markUploaded:function(id){
     var p=photos.filter(function(x){return x.id===id;})[0];
