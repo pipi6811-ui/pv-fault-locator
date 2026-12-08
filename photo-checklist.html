@@ -648,12 +648,21 @@
         </div>
         <div class="field">
           <label>維運區域</label>
-          <input id="sArea" type="text" placeholder="例：新光國小- 屋頂型">
+          <!-- datalist：打開頭幾個字就跳出用過的案場，但照樣可以輸入新的。
+               用原生的而不是 select，是因為新案場一定要能直接打進去。 -->
+          <input id="sArea" type="text" list="areaList" autocomplete="off"
+            placeholder="例：新光國小- 屋頂型">
+          <datalist id="areaList"></datalist>
+          <p class="hint" id="areaHint"></p>
+          <div class="btnrow" id="areaPruneRow" style="margin-top:6px">
+            <button class="b2 b-sm" id="btnAreaPrune" type="button">清掉打錯的案場記錄</button>
+          </div>
         </div>
         <div class="field">
           <label>維運內容</label>
           <input id="sWork" type="text" placeholder="例：Q3定檢">
         </div>
+        <div class="note hidden" id="setState"></div>
         <button class="b1" id="btnSaveSet" type="button" style="width:100%">儲存</button>
       </div>
     </section>
@@ -2686,6 +2695,8 @@ function shoot(){
       when:when,note:note});
     return new Promise(function(res){ cv.toBlob(res,"image/jpeg",0.85); }).then(function(blob){
       if(!blob) throw new Error("照片產生失敗");
+      // 真的拍了一張，這個案場就一定是真的，記進候選清單
+      rememberArea(S.area);
       var rec={item:curItem,area:S.area,work:S.work,blob:blob,
         time:when.toISOString(),uploaded:false,
         // 之後修改要重蓋浮水印，得知道舊框多大才蓋得掉
@@ -4782,6 +4793,88 @@ function initPersist(){
    「未設定X」——那就是真的會建出來的名字。只在旁邊提醒哪一段沒填，
    不要用「請先填…」把整個路徑藏起來：看不到實際名稱的話，
    填錯了也不會發現。 */
+/* ═══════════ 用過的案場 ═══════════
+   打開頭幾個字就把用過的案場跳出來待選。來源併四個：
+
+     1. 自己輸入過的（S.areas，最近用的排最前面）
+     2. 手機裡現有照片記的案場
+     3. 內建範本
+     4. NAS 抓下來的網格與底圖
+
+   後三種不會有錯字，所以一開始就算沒輸入過任何東西，清單也有東西可選。 */
+function knownAreas(){
+  var seen={}, out=[];
+  function add(a){
+    a=String(a==null?"":a).trim();
+    if(!a||seen[a]) return;
+    seen[a]=1; out.push(a);
+  }
+  (S.areas||[]).forEach(add);     // 最近輸入過的排最前面
+  var rest=[];
+  photos.forEach(function(p){ if(p.area) rest.push(p.area); });
+  Object.keys(SEEDS).forEach(function(k){ rest.push(k); });
+  Object.keys(gridPub).forEach(function(k){
+    var g=gridPub[k]; if(g&&g.area) rest.push(g.area);
+  });
+  trcAreas().forEach(function(k){ rest.push(k); });
+  rest.sort().forEach(add);
+  return out;
+}
+function renderAreaList(){
+  var dl=$("areaList");
+  if(!dl) return;
+  var list=knownAreas();
+  dl.innerHTML="";
+  list.forEach(function(a){
+    var o=document.createElement("option"); o.value=a; dl.appendChild(o);
+  });
+  var typed=(S.areas||[]).length;
+  $("areaHint").textContent=list.length
+    ? "打開頭幾個字就會跳出用過的案場（目前 "+list.length+" 個）。新案場直接打進去就好。"
+    : "還沒有用過的案場。直接輸入，之後就會記起來。";
+  // 沒有自己輸入過的記錄就沒什麼好清的
+  $("areaPruneRow").classList.toggle("hidden",!typed);
+}
+/* 記住輸入過的案場。只在「儲存」和「真的拍了一張」時記——
+   每打一個字就記的話，打到一半的半截字會全部變成選項。 */
+function rememberArea(a){
+  a=String(a==null?"":a).trim();
+  if(!a) return;
+  var list=(S.areas||[]).filter(function(x){ return x!==a; });
+  list.unshift(a);
+  S.areas=list.slice(0,40);
+  writeJSON(SET_KEY,S);
+  renderAreaList();
+}
+/* 打錯字也會被記住，而且之後可能被選到——那會做出一個錯的資料夾，
+   跟先前上傳跑錯案場是同一類問題：看起來正常，錯了也不會有人發現。
+
+   判斷「有在用」的依據是客觀的：有照片、有網格、或有底圖。
+   都沒有的多半就是打錯的那一筆。目前設定用的那個一律留著。 */
+function areaInUse(a){
+  if(a===String(S.area||"").trim()) return true;
+  if(photos.some(function(p){ return p.area===a; })) return true;
+  if(seedFor(a)) return true;
+  var pub=gridPub[gridKey(a)];
+  if(pub&&(pub.blocks||[]).length) return true;
+  if(diagramFor(a)) return true;
+  return false;
+}
+function pruneAreas(){
+  var all=S.areas||[];
+  var keep=all.filter(areaInUse);
+  var gone=all.filter(function(a){ return keep.indexOf(a)<0; });
+  if(!gone.length){
+    setNote($("setState"),"<b>沒有要清的。</b>記起來的案場都還有照片、網格或底圖。","ok");
+    return;
+  }
+  if(!confirm("要清掉這 "+gone.length+" 筆沒有照片也沒有圖的案場記錄嗎？\n\n"+
+      gone.join("\n")+"\n\n（只是不再跳出來待選，不會動到任何照片或 NAS 上的東西）")) return;
+  S.areas=keep; writeJSON(SET_KEY,S); renderAreaList();
+  setNote($("setState"),"<b>已清掉 "+gone.length+" 筆：</b>"+esc(gone.join("、"))+
+    "。照片和 NAS 上的東西都沒有動到。","ok");
+}
+
 function renderPathPreview(){
   $("pathPreview").textContent=nasPath()+"/";
   var miss=[];
@@ -4808,6 +4901,7 @@ function renderItemsPreview(){
 }
 function fillForms(){
   $("sArea").value=S.area; $("sWork").value=S.work;
+  renderAreaList();
   $("sWho").value=S.who||""; $("sExclude").value=(S.exclude||[]).join("、");
   $("sModel").value=S.model;
   $("nUser").value=NAS.user;
@@ -4869,8 +4963,12 @@ $("btnSaveSet").addEventListener("click",function(){
      「這張會被蓋上什麼」——改了設定卻還顯示舊案場，等於照著錯的資訊拍。
      維運區域還決定上傳的資料夾，這一行停在舊值特別容易誤判。 */
   renderNow();
+  // 存下去才記進候選清單：打到一半的半截字不該變成選項
+  rememberArea(S.area);
+  $("setState").classList.add("hidden");
   alert("已儲存。");
 });
+$("btnAreaPrune").addEventListener("click",pruneAreas);
 $("sArea").addEventListener("input",function(){
   S.area=$("sArea").value.trim(); renderPathPreview(); renderNow();
 });
@@ -5153,7 +5251,7 @@ Array.prototype.forEach.call(document.querySelectorAll(".tab"),function(t){
 });
 
 /* ═══════════ 離線快取 ═══════════ */
-var APP_VERSION="2026-12-08a";
+var APP_VERSION="2026-12-08b";
 $("ver").textContent="版本 "+APP_VERSION;
 
 function initSW(){
@@ -5412,6 +5510,8 @@ window.__pv={
   _setNasUrl:function(u){ NAS_URL=u; },
   get nasUrl(){ return NAS_URL; }, get nasPath(){ return nasPath(); },
   _nasPathFor:nasPathFor, _destOf:destOf,
+  _knownAreas:knownAreas, _rememberArea:rememberArea, _pruneAreas:pruneAreas,
+  _areaInUse:areaInUse,
   _openEdit:openEdit, _closeEdit:closeEdit, _saveEdit:saveEdit, _restamp:restamp,
   _markUploaded:function(id){
     var p=photos.filter(function(x){return x.id===id;})[0];
