@@ -31,6 +31,10 @@ async function open() {
   await page.goto(URL, { waitUntil: 'domcontentloaded' });
   await page.waitForTimeout(2200);
   await page.waitForFunction(() => !document.getElementById('shutter').disabled, null, { timeout: 15000 });
+  /* 這幾支測試跑的是直式視窗，但拍照頁從 2026-12-08 起直式會被擋住。
+     這裡按掉遮罩（等同使用者按「仍要直式拍攝」），讓測試專注在自己要驗的
+     東西上。遮罩本身另有 test-edit-rotate.mjs 在驗。 */
+  await page.evaluate(() => window.__pv._setRotSkip(true));
   return { ctx, page, errors };
 }
 
@@ -41,7 +45,8 @@ async function boxTop(page, note) {
     cv.width = 1200; cv.height = 900;
     const c = cv.getContext('2d');
     c.fillStyle = '#204060'; c.fillRect(0, 0, 1200, 900);   // 深色底，白框才看得出來
-    window.__pv.stamp(cv, '模組', new Date(), n);
+    window.__pv.stamp(cv, { area: '甲案場', work: '例行維護保養',
+                            item: '模組', when: new Date(), note: n });
     const d = c.getImageData(30, 0, 1, 900).data;           // 掃左邊一條直線
     for (let y = 0; y < 900; y++) {
       const i = y * 4;
@@ -198,7 +203,8 @@ console.log('\n── 4. 沒備註的照片不要多一行空的「備註:」 �
       cv.width = 1200; cv.height = 900;
       const c = cv.getContext('2d');
       c.fillStyle = '#204060'; c.fillRect(0, 0, 1200, 900);
-      window.__pv.stamp(cv, '模組', new Date(), n);
+      window.__pv.stamp(cv, { area: '甲案場', work: '例行維護保養',
+                            item: '模組', when: new Date(), note: n });
       const d = c.getImageData(30, 0, 1, 900).data;
       for (let y = 0; y < 900; y++) {
         const i = y * 4;
@@ -253,6 +259,10 @@ console.log('\n── 6. 不支援語音辨識的瀏覽器要說清楚，不要�
   await page.goto(URL, { waitUntil: 'domcontentloaded' });
   await page.waitForTimeout(2200);
   await page.waitForFunction(() => !document.getElementById('shutter').disabled, null, { timeout: 15000 });
+  /* 這幾支測試跑的是直式視窗，但拍照頁從 2026-12-08 起直式會被擋住。
+     這裡按掉遮罩（等同使用者按「仍要直式拍攝」），讓測試專注在自己要驗的
+     東西上。遮罩本身另有 test-edit-rotate.mjs 在驗。 */
+  await page.evaluate(() => window.__pv._setRotSkip(true));
 
   ok('程式知道不支援', (await page.evaluate(() => window.__pv._hasSR)) === false);
   ok('麥克風按鈕停用', await page.isDisabled('#vnMic'));
@@ -412,6 +422,10 @@ console.log('\n── 12. 橫拍版面：所有東西都要收在一個畫面裡
   await page.goto(URL, { waitUntil: 'domcontentloaded' });
   await page.waitForTimeout(2200);
   await page.waitForFunction(() => !document.getElementById('shutter').disabled, null, { timeout: 15000 });
+  /* 這幾支測試跑的是直式視窗，但拍照頁從 2026-12-08 起直式會被擋住。
+     這裡按掉遮罩（等同使用者按「仍要直式拍攝」），讓測試專注在自己要驗的
+     東西上。遮罩本身另有 test-edit-rotate.mjs 在驗。 */
+  await page.evaluate(() => window.__pv._setRotSkip(true));
 
   const L = await page.evaluate(() => {
     const p = document.getElementById('pShoot');

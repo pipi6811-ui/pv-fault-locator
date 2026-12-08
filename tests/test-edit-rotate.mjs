@@ -1,0 +1,464 @@
+import { chromium } from 'playwright';
+
+// 三件事：
+//   A. 上傳前可以改日期、檢查項目、備註
+//   B. 拍照頁強制橫式
+//   C. 拍照頁關掉手動縮放
+//
+// A 的重點不是「記錄有沒有改到」，是**浮水印有沒有跟著重蓋**。浮水印是燒進
+// 像素的，只改記錄的話，照片上寫「模組」、資料夾卻是「逆變器」——而驗收的人
+// 看的是照片上那行字。所以這裡會把像素拉出來量。
+//
+// B 在 iOS Safari 上沒辦法真的鎖定方向（沒有 screen.orientation.lock），
+// 所以真正擋住的是那層遮罩。這裡驗的就是遮罩，不是鎖定。
+const URL = process.env.TEST_URL || 'http://127.0.0.1:8088/photo-checklist.html';
+let pass = 0, fail = 0;
+const ok = (n, c, extra = '') => { c ? (pass++, console.log('  PASS ' + n)) : (fail++, console.log('  FAIL ' + n + (extra ? ' :: ' + extra : ''))); };
+
+const browser = await chromium.launch({
+  executablePath: process.env.CHROME_BIN || '/opt/pw-browsers/chromium-1243/chrome-linux64/chrome',
+  args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--no-sandbox'] });
+
+const roc = (d) => { const p = n => String(n).padStart(2, '0');
+  return String(d.getFullYear() - 1911).padStart(3, '0')
+       + p(d.getMonth() + 1) + p(d.getDate()); };
+
+// 預設用橫式開，因為拍照頁本來就該是橫的
+async function open({ w = 900, h = 430, skipRot = false } = {}) {
+  const ctx = await browser.newContext({
+    viewport: { width: w, height: h }, permissions: ['camera', 'microphone'],
+    isMobile: true, hasTouch: true });
+  const page = await ctx.newPage();
+  const errors = [], ups = [];
+  page.on('pageerror', e => errors.push(e.message));
+  page.on('dialog', d => d.accept());
+  await page.route('**/fake-nas**', async route => {
+    const req = route.request(), u = req.url();
+    const cgi = decodeURIComponent((/_cgi=([^&]+)/.exec(u) || [])[1] || '');
+    const json = (o) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(o) });
+    if (cgi === 'auth.cgi') return json({ success: true, data: { sid: 'S' } });
+    if (cgi === 'query.cgi') return json({ success: true, data: {
+      'SYNO.FileStation.Upload': { maxVersion: 2 } } });
+    if (cgi !== 'entry.cgi') return json({ success: true });
+    const body = req.postData() || '';
+    if (/SYNO\.FileStation\.Upload/.test(body)) {
+      ups.push({
+        path: (/name="path"\r?\n\r?\n([^\r\n]*)/.exec(body) || [])[1] || '',
+        file: (/name="file";\s*filename="([^"]*)"/.exec(body) || [])[1] || '' });
+    }
+    return json({ success: true });
+  });
+  await page.goto(URL, { waitUntil: 'domcontentloaded' });
+  await page.waitForTimeout(2200);
+  await page.waitForFunction(() => !document.getElementById('shutter').disabled, null, { timeout: 15000 });
+  if (skipRot) await page.evaluate(() => window.__pv._setRotSkip(true));
+  await page.evaluate(() => window.__pv._setNasUrl('/fake-nas.php'));
+  return { ctx, page, errors, ups };
+}
+
+async function shootOne(page, area, work, item) {
+  await page.evaluate(([a, w, it]) => {
+    window.__pv.set.area = a; window.__pv.set.work = w;
+    window.__pv._fill();
+    if (it) window.__pv.setCur(it);
+  }, [area, work, item || null]);
+  await page.click('.tab[data-p="pShoot"]'); await page.waitForTimeout(250);
+  await page.click('#shutter'); await page.waitForTimeout(900);
+}
+
+/* 量浮水印白框的上緣與右緣。框是不透明白底，底圖是深綠的假相機畫面，
+   所以掃得出來。框越高／越寬，上緣越上面、右緣越右邊。 */
+async function boxEdges(page, id) {
+  return page.evaluate(async (pid) => {
+    const p = window.__pv.photos.filter(x => x.id === pid)[0];
+    const im = await createImageBitmap(p.blob);
+    const cv = document.createElement('canvas');
+    cv.width = im.width; cv.height = im.height;
+    cv.getContext('2d').drawImage(im, 0, 0);
+    const c = cv.getContext('2d');
+    const white = (x, y) => { const d = c.getImageData(x, y, 1, 1).data;
+      return d[0] > 170 && d[1] > 170 && d[2] > 170; };
+    /* 框的左緣是 18*(max(W,H)/1000)，圖越大越靠右，所以掃描的那一欄
+       不能寫死——寫死在 30 的話大圖會掃到框外面，永遠掃不到白色。 */
+    const col = Math.round(cv.width * 0.06);
+    let top = -1;
+    for (let y = 0; y < cv.height; y++) if (white(col, y)) { top = y; break; }
+    let right = -1;
+    if (top >= 0) {
+      // 避開藍色標題列，往下一點才量得到白底的右緣
+      const probe = Math.min(cv.height - 1, top + Math.round(cv.height * 0.06));
+      for (let x = cv.width - 1; x >= 0; x--) if (white(x, probe)) { right = x; break; }
+    }
+    return { top, right, col, w: cv.width, h: cv.height };
+  }, id);
+}
+
+/* 浮水印框裡的像素和。沒有重畫的話 blob 根本沒換過，這個數字會一模一樣。 */
+async function boxSum(page, id) {
+  return page.evaluate(async (pid) => {
+    const p = window.__pv.photos.filter(x => x.id === pid)[0];
+    const im = await createImageBitmap(p.blob);
+    const cv = document.createElement('canvas');
+    cv.width = im.width; cv.height = im.height;
+    const c = cv.getContext('2d');
+    c.drawImage(im, 0, 0);
+    const u = Math.max(cv.width, cv.height) / 1000;
+    const x = Math.round(18 * u), w = Math.round((p.box ? p.box.w : 600));
+    const h = Math.round((p.box ? p.box.h : 300));
+    const y = cv.height - h - Math.round(18 * u);
+    const d = c.getImageData(x, Math.max(0, y), Math.min(w, cv.width - x),
+                             Math.min(h, cv.height - Math.max(0, y))).data;
+    let s = 0;
+    for (let i = 0; i < d.length; i += 4) s = (s + d[i] * 3 + d[i + 1] * 5 + d[i + 2] * 7) % 2147483647;
+    return s;
+  }, id);
+}
+
+console.log('\n── 1. 修改鈕只出現在還能改的照片上 ──');
+{
+  const { ctx, page, errors } = await open();
+  await shootOne(page, '甲案場', '例行維護保養', '模組');
+  await page.click('.tab[data-p="pShots"]'); await page.waitForTimeout(400);
+  ok('還沒上傳的有修改鈕', (await page.locator('.thumb .edit').count()) === 1,
+     String(await page.locator('.thumb .edit').count()));
+
+  // 標成已上傳之後就不給改：NAS 上那份不會跟著變
+  await page.evaluate(async () => {
+    await window.__pv._markUploaded(window.__pv.photos[0].id);
+  });
+  await page.waitForTimeout(500);
+  ok('已上傳的沒有修改鈕', (await page.locator('.thumb .edit').count()) === 0,
+     String(await page.locator('.thumb .edit').count()));
+  ok('沒有 pageerror', errors.length === 0, errors.slice(0, 3).join(' | '));
+  await ctx.close();
+}
+
+console.log('\n── 2. 改了項目，浮水印要跟著重蓋 ──');
+{
+  const { ctx, page, errors } = await open();
+  await shootOne(page, '甲案場', '例行維護保養', '模組');
+  const id = await page.evaluate(() => window.__pv.photos[0].id);
+  const before = await boxEdges(page, id);
+  const sumBefore = await boxSum(page, id);
+
+  await page.click('.tab[data-p="pShots"]'); await page.waitForTimeout(400);
+  await page.click('.thumb .edit'); await page.waitForTimeout(400);
+  ok('對話框打開了', await page.isVisible('#edit'));
+  ok('項目帶出目前的值', (await page.inputValue('#edItem')) === '模組',
+     await page.inputValue('#edItem'));
+
+  /* 橫拍只有 430px 高，對話框整個要放得下——存檔鈕被推到畫面外的話，
+     這個功能等於不能用，而且捲動在覆蓋層裡很容易沒人發現。 */
+  const fit = await page.evaluate(() => {
+    const c = document.querySelector('#edit .ovl-card');
+    const r = c.getBoundingClientRect();
+    const b = document.getElementById('btnEdSave').getBoundingClientRect();
+    const h = document.querySelector('#edit .ovl-card h3').getBoundingClientRect();
+    return { cardTop: Math.round(r.top), cardBottom: Math.round(r.bottom),
+             h3Top: Math.round(h.top),
+             saveTop: Math.round(b.top), saveBottom: Math.round(b.bottom),
+             vh: window.innerHeight, scroll: c.scrollHeight > c.clientHeight + 1 };
+  });
+  console.log('     ' + JSON.stringify(fit));
+  ok('標題沒有被推到畫面外', fit.h3Top >= 0, JSON.stringify(fit));
+  ok('存檔鈕整顆在畫面內', fit.saveTop >= 0 && fit.saveBottom <= fit.vh,
+     JSON.stringify(fit));
+  ok('橫拍時不需要捲動就看得完', fit.scroll === false, JSON.stringify(fit));
+
+  await page.selectOption('#edItem', '逆變器'); await page.waitForTimeout(150);
+  await page.click('#btnEdSave');
+  await page.waitForFunction(() => !document.getElementById('edit').classList.contains('on'),
+    null, { timeout: 15000 });
+  await page.waitForTimeout(400);
+
+  const rec = await page.evaluate(() => {
+    const p = window.__pv.photos[0];
+    return { item: p.item, box: p.box, uploaded: p.uploaded };
+  });
+  console.log('     ' + JSON.stringify(rec));
+  ok('記錄的項目改了', rec.item === '逆變器', JSON.stringify(rec));
+  ok('box 也更新了（下次重蓋才蓋得掉）', rec.box && rec.box.w > 0, JSON.stringify(rec.box));
+
+  /* 框的寬度是由最長那一行決定的，而「拍攝時間: 2026.12.08 06:47」通常
+     比任何項目名都長，所以換項目不會讓框變寬——不能拿寬度當「有沒有重畫」
+     的證據。改成比對框裡的像素：沒重畫的話 p.blob 根本沒換過，像素會一模
+     一樣。 */
+  const after = await boxEdges(page, id);
+  const sumAfter = await boxSum(page, id);
+  console.log(`     框內像素和：改前 ${sumBefore}　改後 ${sumAfter}`);
+  // ±2px：JPEG 重壓後邊緣像素會差一點，不是框真的移動
+  ok('框的位置沒跑掉', Math.abs(after.top - before.top) <= 2
+     && Math.abs(after.right - before.right) <= 2, JSON.stringify({ before, after }));
+  ok('浮水印真的重畫了（框裡的像素變了）', sumBefore !== sumAfter,
+     JSON.stringify({ sumBefore, sumAfter }));
+  ok('沒有 pageerror', errors.length === 0, errors.slice(0, 3).join(' | '));
+  await ctx.close();
+}
+
+console.log('\n── 3. 改日期：浮水印、資料夾、檔名都要跟著走 ──');
+{
+  const { ctx, page, errors, ups } = await open();
+  await shootOne(page, '甲案場', '例行維護保養', '模組');
+  await page.click('.tab[data-p="pShots"]'); await page.waitForTimeout(400);
+  await page.click('.thumb .edit'); await page.waitForTimeout(400);
+
+  const origTime = await page.evaluate(() => window.__pv.photos[0].time);
+  await page.fill('#edDate', '2026-03-07'); await page.waitForTimeout(150);
+  await page.click('#btnEdSave');
+  await page.waitForFunction(() => !document.getElementById('edit').classList.contains('on'),
+    null, { timeout: 15000 });
+  await page.waitForTimeout(400);
+
+  const t = await page.evaluate(() => window.__pv.photos[0].time);
+  const od = new Date(origTime), nd = new Date(t);
+  console.log(`     ${origTime}  →  ${t}`);
+  ok('年月日換成指定的那天', roc(nd) === '1150307', roc(nd));
+  /* 時分秒要沿用原本拍的那一刻：檔名是到秒的，歸零會讓同一天拍的好幾張
+     撞檔名互相覆蓋 */
+  ok('時分秒沒有被歸零',
+     nd.getHours() === od.getHours() && nd.getMinutes() === od.getMinutes()
+     && nd.getSeconds() === od.getSeconds(),
+     JSON.stringify({ old: origTime, now: t }));
+
+  // 設定頁還停在今天，但這張要進 1150307 的資料夾
+  await page.click('#btnSelAll'); await page.waitForTimeout(300);
+  await page.evaluate(() => { window.__pv.set.nas = 1; });
+  await page.click('.tab[data-p="pSet"]'); await page.waitForTimeout(250);
+  await page.fill('#nUser', 'u'); await page.fill('#nPass', 'p');
+  await page.click('#btnNasSave'); await page.waitForTimeout(400);
+  await page.click('.tab[data-p="pShots"]'); await page.waitForTimeout(300);
+  await page.click('#btnSelAll'); await page.waitForTimeout(300);
+  await page.click('#btnUpload'); await page.waitForTimeout(3000);
+  console.log('     ' + JSON.stringify(ups));
+  ok('上傳到改過的那一天', ups.length === 1 && /_1150307$/.test(ups[0].path),
+     JSON.stringify(ups));
+  ok('檔名的日期也跟著改', ups.length === 1 && /^20260307-/.test(ups[0].file),
+     JSON.stringify(ups));
+  ok('沒有 pageerror', errors.length === 0, errors.slice(0, 3).join(' | '));
+  await ctx.close();
+}
+
+console.log('\n── 4. 備註：加上去、改掉、清掉 ──');
+{
+  const { ctx, page, errors } = await open();
+  await shootOne(page, '甲案場', '例行維護保養', '模組');   // 拍的時候沒備註
+  const id = await page.evaluate(() => window.__pv.photos[0].id);
+  const bare = await boxEdges(page, id);
+
+  const edit = async (note) => {
+    await page.click('.thumb .edit'); await page.waitForTimeout(400);
+    await page.fill('#edNote', note); await page.waitForTimeout(150);
+    await page.click('#btnEdSave');
+    await page.waitForFunction(() => !document.getElementById('edit').classList.contains('on'),
+      null, { timeout: 15000 });
+    await page.waitForTimeout(400);
+  };
+  await page.click('.tab[data-p="pShots"]'); await page.waitForTimeout(400);
+
+  await edit('第3串匯流箱溫度偏高');
+  let withNote = await boxEdges(page, id);
+  console.log(`     框上緣：沒備註 ${bare.top}　加了備註 ${withNote.top}`);
+  ok('記錄有 note', (await page.evaluate(() => window.__pv.photos[0].note)) === '第3串匯流箱溫度偏高');
+  ok('浮水印變高了（備註真的印上去）', withNote.top < bare.top,
+     JSON.stringify({ bare: bare.top, note: withNote.top }));
+
+  const darkWithNote = await page.evaluate(async (pid) => {
+    const p = window.__pv.photos.filter(x => x.id === pid)[0];
+    const im = await createImageBitmap(p.blob);
+    const cv = document.createElement('canvas');
+    cv.width = im.width; cv.height = im.height;
+    const c = cv.getContext('2d');
+    c.drawImage(im, 0, 0);
+    const u = Math.max(cv.width, cv.height) / 1000;
+    const pad = Math.round(24 * u);
+    const x = Math.round(18 * u) + pad;
+    const y = cv.height - Math.round(18 * u) - Math.round(p.box.h) + pad;
+    const w = Math.round(p.box.w) - pad * 2, h = Math.round(p.box.h) - pad * 2;
+    const d = c.getImageData(x, y, w, h).data;
+    let dark = 0;
+    for (let i = 0; i < d.length; i += 4) if (d[i] < 140 && d[i + 1] < 140) dark++;
+    return dark;
+  }, id);
+
+  /* 清掉備註時，框不會縮回去——舊框得整個蓋掉，所以新框至少一樣大。
+     寧可框裡多一點留白，也不要露出半截舊字。 */
+  await edit('');
+  const cleared = await boxEdges(page, id);
+  console.log(`     清掉備註後 ${cleared.top}`);
+  ok('記錄的 note 清掉了',
+     (await page.evaluate(() => window.__pv.photos[0].note)) === undefined);
+  ok('框沒有縮回去（不然會露出舊字）', cleared.top <= withNote.top + 1,
+     JSON.stringify({ withNote: withNote.top, cleared: cleared.top }));
+
+  /* 框底色是 86% 不透明，直接蓋上去舊框會透出來，兩行字疊在一起變重影。
+     重蓋前要先用不透明白填掉舊框。
+
+     這裡不去算「第幾行應該是空的」——那要跟著行高、內距等一堆常數走，
+     改個字級就會假性失敗。改成數整個框裡的深色像素：備註清掉之後，
+     那兩行字不見了，深色像素一定要明顯變少；有殘影的話會幾乎不變。 */
+  const darkIn = (pid) => page.evaluate(async (id2) => {
+    const p = window.__pv.photos.filter(x => x.id === id2)[0];
+    const im = await createImageBitmap(p.blob);
+    const cv = document.createElement('canvas');
+    cv.width = im.width; cv.height = im.height;
+    const c = cv.getContext('2d');
+    c.drawImage(im, 0, 0);
+    const u = Math.max(cv.width, cv.height) / 1000;
+    // 內縮 24u，避開圓角露出來的底圖
+    const pad = Math.round(24 * u);
+    const x = Math.round(18 * u) + pad;
+    const y = cv.height - Math.round(18 * u) - Math.round(p.box.h) + pad;
+    const w = Math.round(p.box.w) - pad * 2, h = Math.round(p.box.h) - pad * 2;
+    const d = c.getImageData(x, y, w, h).data;
+    let dark = 0;
+    for (let i = 0; i < d.length; i += 4) if (d[i] < 140 && d[i + 1] < 140) dark++;
+    return dark;
+  }, pid);
+
+  const darkCleared = await darkIn(id);
+  console.log(`     框裡的深色像素：有備註 ${darkWithNote}　清掉後 ${darkCleared}`);
+  ok('清掉備註後字真的不見了（沒有殘影）',
+     darkCleared < darkWithNote * 0.85,
+     JSON.stringify({ withNote: darkWithNote, cleared: darkCleared }));
+  ok('沒有 pageerror', errors.length === 0, errors.slice(0, 3).join(' | '));
+  await ctx.close();
+}
+
+console.log('\n── 5. 取消不會改到東西 ──');
+{
+  const { ctx, page } = await open();
+  await shootOne(page, '甲案場', '例行維護保養', '模組');
+  const before = await page.evaluate(() => {
+    const p = window.__pv.photos[0];
+    return { item: p.item, time: p.time, size: p.blob.size };
+  });
+  await page.click('.tab[data-p="pShots"]'); await page.waitForTimeout(400);
+  await page.click('.thumb .edit'); await page.waitForTimeout(400);
+  await page.selectOption('#edItem', '逆變器');
+  await page.fill('#edNote', '不該存進去');
+  await page.click('#btnEdCancel'); await page.waitForTimeout(400);
+  ok('對話框關了', await page.isHidden('#edit'));
+  const after = await page.evaluate(() => {
+    const p = window.__pv.photos[0];
+    return { item: p.item, time: p.time, size: p.blob.size, note: p.note };
+  });
+  console.log('     ' + JSON.stringify(after));
+  ok('項目沒變', after.item === before.item, JSON.stringify({ before, after }));
+  ok('時間沒變', after.time === before.time);
+  ok('照片沒有被重壓', after.size === before.size,
+     JSON.stringify({ before: before.size, after: after.size }));
+  ok('沒有寫進備註', after.note === undefined, String(after.note));
+  await ctx.close();
+}
+
+console.log('\n── 6. 直式時擋住拍照頁 ──');
+{
+  const { ctx, page, errors } = await open({ w: 390, h: 844 });
+  ok('直式會被擋', await page.evaluate(() => window.__pv._rotBlocked()) === true);
+  ok('遮罩看得見', await page.isVisible('#rotGate'));
+  const txt = await page.textContent('#rotGate');
+  ok('有說要轉成橫式', /橫式/.test(txt), txt.slice(0, 50));
+  ok('有提到手機自己的方向鎖定', /方向鎖定/.test(txt), txt.slice(0, 120));
+
+  /* 遮罩蓋住快門了，但藍牙遙控器和鍵盤按得到——所以 shoot() 自己也要擋，
+     不然「擋住」只是擋住看得見的那條路。 */
+  const n0 = await page.evaluate(() => window.__pv.photos.length);
+  await page.evaluate(() => window.__pv._shoot());
+  await page.waitForTimeout(800);
+  ok('直式時 shoot() 不會真的拍',
+     (await page.evaluate(() => window.__pv.photos.length)) === n0,
+     String(await page.evaluate(() => window.__pv.photos.length)));
+  ok('沒有 pageerror', errors.length === 0, errors.slice(0, 3).join(' | '));
+  await ctx.close();
+}
+
+console.log('\n── 7. 橫式就放行；其他分頁不擋 ──');
+{
+  const { ctx, page } = await open({ w: 900, h: 430 });
+  ok('橫式不擋', await page.evaluate(() => window.__pv._rotBlocked()) === false);
+  ok('遮罩收起來', await page.isHidden('#rotGate'));
+  await page.click('#shutter'); await page.waitForTimeout(900);
+  ok('橫式拍得成', (await page.evaluate(() => window.__pv.photos.length)) === 1);
+  await ctx.close();
+}
+{
+  // 照片／設定／描圖是看清單和打字，直式反而好用，不該被擋
+  const { ctx, page } = await open({ w: 390, h: 844 });
+  for (const [tab, name] of [['pShots', '照片'], ['pSet', '設定'], ['pTrace', '描圖']]) {
+    await page.click(`.tab[data-p="${tab}"]`); await page.waitForTimeout(300);
+    ok(`${name}頁直式不擋`, await page.isHidden('#rotGate'));
+  }
+  await page.click('.tab[data-p="pShoot"]'); await page.waitForTimeout(300);
+  ok('回到拍照頁又擋起來', await page.isVisible('#rotGate'));
+
+  /* 擋住的時候分頁列還是要按得到。遮罩是整頁 fixed，如果連分頁也蓋住，
+     直式時就被鎖在拍照頁出不去——連去設定頁改東西都不行。 */
+  const z = await page.evaluate(() => {
+    const t = document.querySelector('.tabs').getBoundingClientRect();
+    const el = document.elementFromPoint(t.left + t.width / 2, t.top + t.height / 2);
+    return el ? (el.className || el.tagName) : null;
+  });
+  console.log('     分頁列中心點上的元素：' + z);
+  ok('遮罩沒有蓋住分頁列', !/rot/.test(String(z)), String(z));
+  await page.click('.tab[data-p="pSet"]'); await page.waitForTimeout(400);
+  ok('被擋住時還是切得到設定頁',
+     await page.evaluate(() => document.getElementById('pSet').classList.contains('on')));
+  await ctx.close();
+}
+
+console.log('\n── 8. 手機開了方向鎖定時要有出口 ──');
+{
+  /* 手機本身開了螢幕方向鎖定的話，怎麼轉都不會變橫的。
+     沒有出口＝整個 App 用不了，這比直式拍照嚴重得多。 */
+  const { ctx, page } = await open({ w: 390, h: 844 });
+  ok('一開始是擋住的', await page.isVisible('#rotGate'));
+  await page.click('#btnRotSkip'); await page.waitForTimeout(300);
+  ok('按了之後放行', await page.isHidden('#rotGate'));
+  ok('_rotBlocked 也跟著放行',
+     await page.evaluate(() => window.__pv._rotBlocked()) === false);
+  await page.click('#shutter'); await page.waitForTimeout(900);
+  ok('直式也拍得成了', (await page.evaluate(() => window.__pv.photos.length)) === 1);
+
+  // 只記在記憶體：重開又回到預設要橫式，免得按過一次就永遠不提醒
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.waitForTimeout(2200);
+  await page.waitForFunction(() => !document.getElementById('shutter').disabled, null, { timeout: 15000 });
+  ok('重開之後又回到要橫式', await page.isVisible('#rotGate'));
+  await ctx.close();
+}
+
+console.log('\n── 9. 拍照頁關掉手動縮放 ──');
+{
+  const { ctx, page } = await open({ w: 900, h: 430 });
+  const ta = await page.evaluate(() => ({
+    shoot: getComputedStyle(document.getElementById('pShoot')).touchAction,
+    cam: getComputedStyle(document.querySelector('#pShoot .cam')).touchAction
+  }));
+  console.log('     ' + JSON.stringify(ta));
+  ok('拍照頁不給雙指縮放', ta.shoot === 'pan-y', ta.shoot);
+  ok('取景框完全不吃手勢', ta.cam === 'none', ta.cam);
+
+  // iOS Safari 不理 touch-action 的部分，要靠攔 gesture 事件
+  const blocked = await page.evaluate(() => {
+    const ev = new Event('gesturestart', { bubbles: true, cancelable: true });
+    document.dispatchEvent(ev);
+    return ev.defaultPrevented;
+  });
+  ok('拍照頁會攔 gesturestart（iOS 的雙指縮放）', blocked === true);
+
+  // 描圖台靠雙指縮放定位網格，不能跟著關掉
+  await page.click('.tab[data-p="pTrace"]'); await page.waitForTimeout(300);
+  const stillBlocked = await page.evaluate(() => {
+    const ev = new Event('gesturestart', { bubbles: true, cancelable: true });
+    document.dispatchEvent(ev);
+    return ev.defaultPrevented;
+  });
+  ok('描圖頁不攔，縮放還能用', stillBlocked === false);
+  await ctx.close();
+}
+
+console.log('\n════════════════════════');
+console.log(`  通過 ${pass} / 失敗 ${fail}`);
+console.log('════════════════════════');
+await browser.close();
+process.exit(fail ? 1 : 0);

@@ -6,7 +6,7 @@
   "start_url": "./photo-checklist.html",
   "scope": "./",
   "display": "standalone",
-  "orientation": "portrait",
+  "orientation": "any",
   "background_color": "#E7E4DC",
   "theme_color": "#14181B",
   "icons": [
