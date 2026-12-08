@@ -37,7 +37,9 @@
   .tag{font-family:var(--mono);font-size:10px;font-weight:600;letter-spacing:.12em;
     color:var(--ink-soft);border:1px solid var(--line-strong);border-radius:4px;padding:2px 6px;white-space:nowrap;}
 
-  .tabs{display:flex;gap:6px;margin-bottom:12px;}
+  /* 分頁列要壓在直式遮罩上面。遮罩是整頁 fixed，蓋住分頁的話直式時
+     就被鎖在拍照頁出不去了——連去設定頁都不行。 */
+  .tabs{display:flex;gap:6px;margin-bottom:12px;position:relative;z-index:71;}
   .tab{flex:1;padding:12px 6px;border:2px solid var(--line-strong);background:var(--panel);
     color:var(--ink);border-radius:9px;font-weight:700;font-size:13px;font-family:var(--sans);cursor:pointer;}
   .tab.on{background:var(--ink);color:var(--panel);border-color:var(--ink);}
@@ -150,8 +152,54 @@
   .ovl-card{background:var(--paper);border:2px solid var(--ink);border-radius:12px;
     padding:18px;max-width:420px;width:100%;box-shadow:0 10px 40px rgba(0,0,0,.5);}
   .ovl-card h3{margin:0 0 8px;font-size:18px;font-weight:800;}
+  /* 修改對話框要塞得進橫拍的矮畫面，超過就自己捲 */
+  #edit .ovl-card{max-height:calc(100dvh - 24px);overflow-y:auto;}
+  .ed-prev{border:2px solid var(--line);border-radius:9px;overflow:hidden;
+    margin-bottom:12px;background:#000;}
+  .ed-prev img{width:100%;display:block;max-height:34vh;object-fit:contain;}
+  #edit select{width:100%;font-family:var(--sans);font-size:15px;font-weight:600;
+    padding:10px;border:2px solid var(--line);border-radius:9px;background:#fff;
+    color:var(--ink);}
+  @media (orientation:landscape) and (max-height:600px){
+    /* 橫拍：左圖右欄位，不然按鈕會被推到畫面外 */
+    #edit .ovl-card{max-width:820px;padding:12px;}
+    #edit .ovl-card h3{font-size:16px;margin-bottom:6px;}
+    .ed-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);
+      gap:12px;align-items:start;}
+    .ed-prev{margin-bottom:0;}
+    .ed-prev img{max-height:none;}
+    #edit .field{margin-bottom:8px;}
+    #edit .field .hint{display:none;}
+    #edit .ovl-card > .hint{display:none;}
+    #edit .ovl-card .btnrow{margin-top:10px;}
+    #edit .ovl-card .btnrow button{padding:12px;font-size:15px;}
+  }
   .ovl-card .btnrow{margin-top:14px;}
   .ovl-card .btnrow button{padding:16px 12px;font-size:16px;}
+
+  /* 直式時擋住拍照頁。只蓋拍照頁，照片／設定／描圖三頁直式照樣能用——
+     那幾頁是看清單和打字，橫式反而更難用。 */
+  .rot{position:fixed;inset:0;z-index:70;background:var(--bg);
+    display:none;place-items:center;padding:24px;text-align:center;}
+  .rot.on{display:grid;}
+  .rot-card{max-width:340px;}
+  .rot-icon{font-size:64px;line-height:1;margin-bottom:10px;
+    animation:rotSpin 2.4s ease-in-out infinite;}
+  @keyframes rotSpin{0%,60%,100%{transform:rotate(0);}30%{transform:rotate(90deg);}}
+  @media (prefers-reduced-motion:reduce){ .rot-icon{animation:none;} }
+  .rot-card h3{margin:0 0 10px;font-size:20px;font-weight:800;}
+  .rot-card p{margin:0 0 8px;font-size:14px;font-weight:600;line-height:1.5;}
+  .rot-sub{color:var(--ink-soft);font-weight:500!important;}
+  .rot-card button{margin-top:14px;min-height:44px;padding:0 16px;
+    font-family:var(--sans);font-size:14px;font-weight:700;
+    border:2px solid var(--line-strong);border-radius:10px;
+    background:#fff;color:var(--ink-soft);cursor:pointer;}
+
+  /* 拍照頁關掉手動縮放。屋脊上單手握著很容易兩指擦到畫面，一縮放版面
+     就跑掉，而變焦本來就有自己的按鈕。
+     只關這一頁：描圖台靠雙指縮放定位網格，關掉等於不能用。 */
+  #pShoot.on{touch-action:pan-y;}
+  #pShoot.on .cam{touch-action:none;}
 
   /* 串併圖：整頁，可拖可縮。屋頂上手指粗，圖又密，不能縮放等於不能用。 */
   .dgm{position:fixed;inset:0;z-index:60;background:#111;display:none;
@@ -289,6 +337,11 @@
   .thumb.sel .mark{background:var(--ink);color:#fff;}
   .thumb .up{position:absolute;top:5px;right:5px;background:var(--green);color:#fff;
     font-size:10px;font-weight:800;padding:2px 5px;border-radius:5px;}
+  /* 修改鈕。放右下角離選取勾（左上）最遠，戴手套也不會按錯 */
+  .thumb .edit{position:absolute;right:4px;bottom:34px;width:34px;height:34px;
+    border:2px solid var(--ink);border-radius:8px;background:rgba(255,255,255,.94);
+    color:var(--ink);font-size:16px;font-weight:800;line-height:1;cursor:pointer;
+    display:grid;place-items:center;padding:0;}
 
   /* ── 語音備註 ── */
   .vn{margin-top:10px;border:2px solid var(--line);border-radius:12px;
@@ -422,6 +475,22 @@
 
   <!-- ══════════ 拍照 ══════════ -->
   <div id="pShoot" class="page on">
+
+    <!-- 直式時擋在拍照頁上。真正的鎖定（screen.orientation.lock）只有
+         Android 的獨立視窗支援，iOS Safari 完全不支援，所以這層遮罩才是
+         實際擋住的東西。
+         留一個「仍要直式拍攝」的出口：手機本身開了方向鎖定時，怎麼轉都
+         不會變橫的，沒有出口等於整個 App 用不了。 -->
+    <div class="rot" id="rotGate">
+      <div class="rot-card">
+        <div class="rot-icon">⟳</div>
+        <h3>請把手機轉成橫式</h3>
+        <p>拍攝畫面固定用橫式，取景範圍比較接近實際的模組排列。</p>
+        <p class="rot-sub">轉了沒反應的話，多半是手機本身開了「螢幕方向鎖定」，
+          到控制中心關掉就好。</p>
+        <button type="button" id="btnRotSkip">仍要直式拍攝</button>
+      </div>
+    </div>
 
     <div class="brk-bar" id="brkBar">
       <div class="t" id="brkTitle">破片定位</div>
@@ -1037,6 +1106,42 @@
 </div>
 
 <!-- 破片定位：收尾，可選填序號 -->
+<!-- 上傳前修改。浮水印是燒進像素的，所以存檔時會把舊框蓋掉重畫，
+     不是只改記錄——不然照片上寫的跟資料夾對不起來。 -->
+<div class="ovl" id="edit">
+  <div class="ovl-card">
+    <h3>修改這張照片</h3>
+    <!-- 橫拍只有 400 多 px 高，直排會把按鈕推到畫面外。橫式時改成
+         左圖右欄位（見 .ed-grid 的 landscape 規則）。 -->
+    <div class="ed-grid">
+      <div class="ed-prev"><img id="edImg" alt=""></div>
+      <div class="ed-fields">
+        <div class="field">
+          <label>拍攝日期</label>
+          <input id="edDate" type="date">
+          <p class="hint">決定上傳到哪個資料夾（區域_內容_民國年日期），也會重蓋在照片上。
+            時分秒沿用原本拍的那一刻。</p>
+        </div>
+        <div class="field">
+          <label>檢查項目</label>
+          <select id="edItem"></select>
+        </div>
+        <div class="field">
+          <label>備註</label>
+          <input id="edNote" type="text" maxlength="120" placeholder="留空就不印備註">
+        </div>
+      </div>
+    </div>
+    <div class="note hidden" id="edState"></div>
+    <div class="btnrow">
+      <button class="b1" id="btnEdSave" type="button">存檔並重蓋浮水印</button>
+      <button class="b2" id="btnEdCancel" type="button">取消</button>
+    </div>
+    <p class="hint">重蓋會把照片重新壓一次，改越多次畫質會慢慢變差一點點。
+      維運區域和維運內容不能在這裡改——它們在浮水印上佔的寬度會影響整個框。</p>
+  </div>
+</div>
+
 <div class="ovl" id="brkDone">
   <div class="ovl-card">
     <h3>兩張都拍好了</h3>
@@ -1722,26 +1827,37 @@ function wrapText(ctx,text,maxW){
   if(line.trim()) out.push(line);
   return out.length?out:[""];
 }
-function stamp(cv,item,when,note){
+/* 浮水印。參數走物件，而且區域與內容要明寫，不讀全域的 S——
+   事後重蓋時要用「照片自己記的」那組值，讀全域會蓋成現在設定的。
+
+   o = {area,work,item,when,note,minW,minH,measure}
+   回傳實際畫出來的框大小 {w,h}；measure:true 只量不畫。
+   minW/minH 是重蓋用的：新框不能比舊框小，否則會露出舊框的邊。 */
+function stamp(cv,o){
+  o=o||{};
   var ctx=cv.getContext("2d"), W=cv.width, H=cv.height;
   var u=Math.max(W,H)/1000, pad=22*u, lh=34*u, fs=25*u;
   var font=getComputedStyle(document.body).fontFamily;
-  var rows=[["維運區域: ",S.area||"—"],["拍攝時間: ",fmtTime(when)],
-            ["維運內容: ",S.work||"—"],["檢查項目: ",item||"—"]];
+  var when=(o.when instanceof Date)?o.when:new Date(o.when);
+  var rows=[["維運區域: ",o.area||"—"],["拍攝時間: ",fmtTime(when)],
+            ["維運內容: ",o.work||"—"],["檢查項目: ",o.item||"—"]];
   ctx.font="700 "+fs+"px "+font;
   var wMax=0;
   rows.forEach(function(r){ wMax=Math.max(wMax,ctx.measureText(r[0]+r[1]).width); });
   var titleH=42*u;
   var boxW=Math.min(wMax+pad*2,W-24*u);
+  if(o.minW) boxW=Math.min(Math.max(boxW,o.minW),W-24*u);
 
   // 備註：有才畫，寬度跟著框走，不讓它把框撐寬
-  note=String(note==null?"":note).trim();
+  var note=String(o.note==null?"":o.note).trim();
   var nkey="備註: ", nLines=[];
   if(note){
     var kw0=ctx.measureText(nkey).width;
     nLines=wrapText(ctx,note,boxW-pad*2-kw0);
   }
   var boxH=titleH+lh*(rows.length+nLines.length)+pad*1.4;
+  if(o.minH) boxH=Math.max(boxH,o.minH);
+  if(o.measure) return {w:boxW,h:boxH};
   var x=18*u, y=H-boxH-18*u;
   ctx.fillStyle="rgba(255,255,255,.86)"; roundRect(ctx,x,y,boxW,boxH,10*u); ctx.fill();
   ctx.fillStyle="rgba(31,94,168,.92)"; roundRect(ctx,x,y,boxW,titleH,10*u); ctx.fill();
@@ -1765,7 +1881,42 @@ function stamp(cv,item,when,note){
       ty+=lh;
     });
   }
-  return cv;
+  return {w:boxW,h:boxH};
+}
+/* 重蓋浮水印。沒有留乾淨的原圖（每張都留等於佔雙倍空間），所以是在
+   已經蓋過的圖上把舊框整個蓋掉再畫新的。新框至少跟舊框一樣大，不然
+   會露出舊框的邊——寧可框裡多一點留白，也不要留下半截舊字。
+
+   舊框大小優先用記錄裡存的 box；2026-12-08 之前拍的沒有這欄，就用它
+   自己記的那組值重算一次——那時候還不能編輯，所以記的就是當初蓋的。 */
+function restamp(p,next){
+  return blobToImg(p.blob).then(function(im){
+    var cv=document.createElement("canvas");
+    cv.width=im.naturalWidth||im.width;
+    cv.height=im.naturalHeight||im.height;
+    if(!cv.width||!cv.height) throw new Error("照片讀不出尺寸");
+    cv.getContext("2d").drawImage(im,0,0);
+    var old=p.box||stamp(cv,{area:p.area,work:p.work,item:p.item,
+      when:p.time,note:p.note,measure:true});
+    /* 先用不透明白把舊框整個填掉，再畫新的。
+       框的底色是 86% 不透明，直接畫上去的話舊框那層會透出來——
+       新舊兩行字疊在一起，看起來像重影，讀的人分不出哪個才算數。
+       底下的照片在當初蓋第一層時就已經被遮掉了，填白沒有多損失什麼。 */
+    var ctx=cv.getContext("2d");
+    var u=Math.max(cv.width,cv.height)/1000;
+    ctx.save();
+    ctx.fillStyle="#fff";
+    roundRect(ctx,18*u,cv.height-old.h-18*u,old.w,old.h,10*u);
+    ctx.fill();
+    ctx.restore();
+    var box=stamp(cv,{area:p.area,work:p.work,item:next.item,
+      when:next.time,note:next.note,minW:old.w,minH:old.h});
+    return new Promise(function(res,rej){
+      // 0.92 比原本存檔的 0.85 高：每改一次就重壓一次，壓太低會一次比一次糊
+      cv.toBlob(function(b){ b?res({blob:b,box:box}):rej(new Error("照片產生失敗")); },
+        "image/jpeg",0.92);
+    });
+  });
 }
 
 /* ═══════════ AI ═══════════ */
@@ -2278,6 +2429,62 @@ function fb(kind){
   if(fbLog.length>50) fbLog.shift();
 }
 
+/* ═══════════ 拍照頁：強制橫式、關掉手動縮放 ═══════════
+
+   橫式：能鎖就鎖，但鎖不住是常態。screen.orientation.lock() 只有在
+   獨立視窗（安裝成 App）或全螢幕時才會成功，而 iOS Safari 根本沒有這個
+   API。所以真正擋住的是 #rotGate 那層遮罩，鎖定只是加分。
+
+   遮罩留一個「仍要直式拍攝」的出口：手機本身開了螢幕方向鎖定時，怎麼轉
+   都不會變橫的，沒有出口等於整個 App 用不了。按過之後這次開啟都不再擋。
+
+   縮放：屋脊上單手握著很容易兩指擦到畫面，一縮放版面就跑掉，而變焦本來
+   就有自己的按鈕。只關拍照頁——描圖台靠雙指縮放定位網格。 */
+var rotSkip=false;
+function onShootPage(){
+  var el=$("pShoot");
+  return !!el&&el.classList.contains("on");
+}
+function isPortrait(){
+  if(window.matchMedia) return window.matchMedia("(orientation: portrait)").matches;
+  return window.innerHeight>window.innerWidth;
+}
+function rotBlocked(){ return onShootPage()&&isPortrait()&&!rotSkip; }
+function tryLockLandscape(){
+  var so=window.screen&&window.screen.orientation;
+  if(!so||!so.lock) return false;
+  try{
+    var r=so.lock("landscape");
+    // 鎖不成是常態（不是全螢幕／不是獨立視窗），不要讓它變成未處理的 rejection
+    if(r&&r.catch) r.catch(function(){});
+    return true;
+  }catch(e){ return false; }
+}
+function rotUnlock(){
+  var so=window.screen&&window.screen.orientation;
+  if(so&&so.unlock){ try{ so.unlock(); }catch(e){} }
+}
+function renderRotGate(){
+  $("rotGate").classList.toggle("on",rotBlocked());
+}
+["orientationchange","resize"].forEach(function(n){
+  window.addEventListener(n,renderRotGate);
+});
+if(window.matchMedia){
+  var mq=window.matchMedia("(orientation: portrait)");
+  // addEventListener 在舊的 Safari 上沒有，退回 addListener
+  if(mq.addEventListener) mq.addEventListener("change",renderRotGate);
+  else if(mq.addListener) mq.addListener(renderRotGate);
+}
+/* iOS Safari 從 iOS 10 起就不理 viewport 的 user-scalable=no，雙指縮放
+   只能攔 gesture 事件。CSS 的 touch-action 擋的是捲動和雙擊縮放，
+   兩邊都要才擋得乾淨。 */
+["gesturestart","gesturechange","gestureend"].forEach(function(n){
+  document.addEventListener(n,function(ev){
+    if(onShootPage()) ev.preventDefault();
+  },{passive:false});
+});
+
 /* ═══════════ 語音備註 ═══════════
    按住說話，放開就停，辨識出來的字進備註欄，拍照時印在浮水印上。
 
@@ -2416,6 +2623,9 @@ function vnClearAfterShot(){
 var busy=false;
 function shoot(){
   if(!camReady||busy) return;
+  /* 直式時不給拍。遮罩已經蓋住快門，但藍牙遙控器和鍵盤按得到——
+     擋在這裡才是真的擋住，而不是只擋住看得見的那條路。 */
+  if(rotBlocked()){ renderRotGate(); fb("err"); return; }
   busy=true; $("shutter").disabled=true;
 
   var cv=$("work"), clean, pending;
@@ -2472,11 +2682,14 @@ function shoot(){
     // 備註要在拍下的這一刻就讀出來，之後 promise 鏈裡才不會讀到使用者又改過的值
     var note=noteText();
     // 浮水印寫「破片-外觀」「破片-序號」，照片本身就說得出自己是哪一張
-    stamp(cv,inBrk?brkLabel():curItem,when,note);
+    var box=stamp(cv,{area:S.area,work:S.work,item:inBrk?brkLabel():curItem,
+      when:when,note:note});
     return new Promise(function(res){ cv.toBlob(res,"image/jpeg",0.85); }).then(function(blob){
       if(!blob) throw new Error("照片產生失敗");
       var rec={item:curItem,area:S.area,work:S.work,blob:blob,
-        time:when.toISOString(),uploaded:false};
+        time:when.toISOString(),uploaded:false,
+        // 之後修改要重蓋浮水印，得知道舊框多大才蓋得掉
+        box:box};
       // 備註也存進記錄：燒在像素裡的字之後沒辦法用程式讀回來
       if(note) rec.note=note;
       if(inBrk) brkTag(rec);
@@ -2538,6 +2751,14 @@ function renderGrid(){
     var mk=document.createElement("span"); mk.className="mark"; mk.textContent=selected[p.id]?"✓":"";
     d.appendChild(im); d.appendChild(mk);
     if(p.uploaded){ var up=document.createElement("span"); up.className="up"; up.textContent="✓ NAS"; d.appendChild(up); }
+    // 還沒上傳的才給改。按鈕要跟選取分開，不然點一下變成選取而不是編輯
+    if(!p.uploaded&&!p.dest&&!p.brkId){
+      var ed=document.createElement("button");
+      ed.type="button"; ed.className="edit"; ed.textContent="✎";
+      ed.title="修改日期、項目、備註";
+      ed.addEventListener("click",function(ev){ ev.stopPropagation(); openEdit(p); });
+      d.appendChild(ed);
+    }
     var cap=document.createElement("div"); cap.className="cap"; cap.textContent=p.item;
     // 案場要寫在縮圖上：它決定這張傳到哪個資料夾
     var ar=document.createElement("b");
@@ -2558,6 +2779,85 @@ function updateSelInfo(){
   $("selInfo").textContent="已選 "+n+" / 共 "+photos.length;
   $("btnUpload").disabled=!n; $("btnShare").disabled=!n; $("btnDel").disabled=!n;
   renderDestNote(photos.filter(function(p){return ids.indexOf(p.id)>=0;}));
+}
+
+/* ═══════════ 上傳前修改 ═══════════
+   日期、檢查項目、備註三樣，拍完發現選錯還來得及改。
+
+   改完一定要重蓋浮水印：浮水印是燒進像素的，只改記錄的話，照片上寫
+   「模組」、資料夾卻是「逆變器」——而驗收的人看的是照片上那行字。
+
+   已經上傳過的不給改：NAS 上那份不會跟著變，改了只會讓兩邊對不起來。 */
+var edId=null;
+function edFmtDateInput(d){
+  var p=function(n){return (n<10?"0":"")+n;};
+  return d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate());
+}
+function openEdit(p){
+  if(p.uploaded){
+    alert("這張已經上傳到 NAS 了，不能再改。\n\n"+
+      "改了只有手機裡這份會變，NAS 上那份不會跟著變，兩邊就對不起來。");
+    return;
+  }
+  // 破片流程的三張是一組的，資料夾和檔名都綁在一起，單獨改會拆散
+  if(p.dest||p.brkId){
+    alert("破片定位的照片不能單獨改。\n\n"+
+      "那一組（定位圖、外觀、序號、資料）是綁在同一個破片編號下的，"+
+      "改一張會跟其他幾張對不起來。");
+    return;
+  }
+  edId=p.id;
+  $("edImg").src=thumbURL(p);
+  $("edDate").value=edFmtDateInput(new Date(p.time));
+  $("edNote").value=p.note||"";
+  var sel=$("edItem");
+  sel.innerHTML="";
+  // 現有清單＋這張自己的項目（可能是舊清單留下來的，不列就會被默默改掉）
+  var list=curItems().slice();
+  if(p.item&&list.indexOf(p.item)<0) list.unshift(p.item);
+  list.forEach(function(n){
+    var o=document.createElement("option");
+    o.value=n; o.textContent=n; if(n===p.item) o.selected=true;
+    sel.appendChild(o);
+  });
+  $("edState").classList.add("hidden");
+  $("btnEdSave").disabled=false;
+  $("edit").classList.add("on");
+}
+function closeEdit(){ edId=null; $("edit").classList.remove("on"); }
+function saveEdit(){
+  var p=photos.filter(function(x){return x.id===edId;})[0];
+  if(!p){ closeEdit(); return Promise.resolve(); }
+  var d=$("edDate").value;
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(d)){
+    setNote($("edState"),"<b>日期沒填好。</b>","warn"); return Promise.resolve();
+  }
+  /* 只換年月日，時分秒沿用原本拍的那一刻——檔名是到秒的，
+     把時間歸零會讓同一天拍的好幾張撞檔名，互相覆蓋。 */
+  var old=new Date(p.time), parts=d.split("-");
+  var when=new Date(old.getTime());
+  when.setFullYear(+parts[0],+parts[1]-1,+parts[2]);
+  if(isNaN(when.getTime())){
+    setNote($("edState"),"<b>日期不合法。</b>","warn"); return Promise.resolve();
+  }
+  var next={item:$("edItem").value,note:$("edNote").value.trim(),
+            time:when.toISOString()};
+  $("btnEdSave").disabled=true;
+  setNote($("edState"),"<b>重蓋浮水印中…</b>");
+  return restamp(p,next).then(function(r){
+    p.blob=r.blob; p.box=r.box;
+    p.item=next.item; p.time=next.time;
+    if(next.note) p.note=next.note; else delete p.note;
+    return dbPut(p);
+  }).then(function(){
+    // 縮圖的 objectURL 還指著舊的 blob，不丟掉會一直顯示改之前那張
+    if(urlCache[p.id]){ URL.revokeObjectURL(urlCache[p.id]); delete urlCache[p.id]; }
+    closeEdit();
+    return refreshPhotos();
+  }).catch(function(err){
+    setNote($("edState"),"<b>改不了：</b>"+errHtml(err),"bad");
+    $("btnEdSave").disabled=false;
+  });
 }
 /* 選到跨案場的照片時，先把要傳去哪講出來。
    這不是警告「你做錯了」——跨案場上傳是對的、各自會進各自的資料夾。
@@ -4100,6 +4400,12 @@ $("btnBrkNo").addEventListener("click",closeAsk);
 $("btnDgmCancel").addEventListener("click",closeDiagram);
 $("btnDgmOk").addEventListener("click",confirmMark);
 $("btnBrkSave").addEventListener("click",brkFinish);
+$("btnEdSave").addEventListener("click",saveEdit);
+$("btnEdCancel").addEventListener("click",closeEdit);
+$("btnRotSkip").addEventListener("click",function(){
+  // 只記在記憶體：重開 App 又會回到預設的「要橫式」
+  rotSkip=true; renderRotGate();
+});
 $("btnBrkCancel").addEventListener("click",brkCancel);
 
 /* ═══════════ Synology 上傳 ═══════════ */
@@ -4817,6 +5123,9 @@ $("btnDel").addEventListener("click",function(){
 function onTabShoot(){
   var on=$("pShoot").classList.contains("on");
   if(on) camResume();
+  // 進拍照頁才鎖橫式；離開就放開，設定和描圖頁直式比較好用
+  if(on) tryLockLandscape(); else rotUnlock();
+  renderRotGate();
   /* 閃光燈只在看得到取景畫面的時候亮。
      離開拍照頁就滅掉——屋頂上忘記關會一路燒電池還發燙，而且按鈕不在
      眼前，根本不會想到燈還開著。回到拍照頁再自己點回來（torchWanted
@@ -4844,7 +5153,7 @@ Array.prototype.forEach.call(document.querySelectorAll(".tab"),function(t){
 });
 
 /* ═══════════ 離線快取 ═══════════ */
-var APP_VERSION="2026-12-04a";
+var APP_VERSION="2026-12-08a";
 $("ver").textContent="版本 "+APP_VERSION;
 
 function initSW(){
@@ -5081,6 +5390,7 @@ fillForms();
 renderNow(); renderItemBtns();
 initVoiceNote();
 renderTorch();   // 還沒拿到相機，先把「不支援」的說明寫上；startCam 之後會再更新
+renderRotGate(); tryLockLandscape();
 refreshPhotos();
 Promise.all([loadGrids(),loadDiagramCache()]).then(renderDgmState);
 initPersist();
@@ -5102,6 +5412,15 @@ window.__pv={
   _setNasUrl:function(u){ NAS_URL=u; },
   get nasUrl(){ return NAS_URL; }, get nasPath(){ return nasPath(); },
   _nasPathFor:nasPathFor, _destOf:destOf,
+  _openEdit:openEdit, _closeEdit:closeEdit, _saveEdit:saveEdit, _restamp:restamp,
+  _markUploaded:function(id){
+    var p=photos.filter(function(x){return x.id===id;})[0];
+    if(!p) return Promise.resolve();
+    p.uploaded=true; return dbPut(p).then(refreshPhotos);
+  },
+  get _editing(){ return edId; },
+  _rotBlocked:rotBlocked, _renderRotGate:renderRotGate,
+  get _rotSkip(){ return rotSkip; }, _setRotSkip:function(v){ rotSkip=!!v; renderRotGate(); },
   _folderName:folderName, _fmtDay:fmtDay,
   _destGroups:function(l){ return destGroups(l).map(function(g){
     return {dest:g.dest,n:g.items.length}; }); },

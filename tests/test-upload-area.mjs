@@ -46,6 +46,10 @@ async function open() {
   await page.goto(URL, { waitUntil: 'domcontentloaded' });
   await page.waitForTimeout(2200);
   await page.waitForFunction(() => !document.getElementById('shutter').disabled, null, { timeout: 15000 });
+  /* 這幾支測試跑的是直式視窗，但拍照頁從 2026-12-08 起直式會被擋住。
+     這裡按掉遮罩（等同使用者按「仍要直式拍攝」），讓測試專注在自己要驗的
+     東西上。遮罩本身另有 test-edit-rotate.mjs 在驗。 */
+  await page.evaluate(() => window.__pv._setRotSkip(true));
   await page.evaluate(() => window.__pv._setNasUrl('/fake-nas.php'));
   await page.click('.tab[data-p="pSet"]'); await page.waitForTimeout(300);
   await page.fill('#nUser', 'u'); await page.fill('#nPass', 'p');
