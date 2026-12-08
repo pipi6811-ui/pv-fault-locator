@@ -490,6 +490,12 @@ console.log('\n── 10. 黃色條右上角多一顆小快門 ──');
   ok('在黃色條範圍內', box.y >= now.y - 1
      && box.y + box.height <= now.y + now.height + 1,
      JSON.stringify({ now: Math.round(now.y), shot: Math.round(box.y) }));
+  /* 橫拍時黃色條貼齊畫面最上緣，所以這顆要離頂端夠遠——貼太近會落在
+     iPhone 下拉控制中心的手勢區，想拍照卻把控制中心拉下來。 */
+  console.log(`     距離畫面頂端 ${Math.round(box.y)}px`);
+  ok('離畫面頂端至少 18px', box.y >= 18, String(Math.round(box.y)));
+  ok('黃色條沒有因此被撐高（右欄本來就有空隙）',
+     Math.round(now.height) <= 150, String(Math.round(now.height)));
 
   // 兩顆都能拍
   await page.click('#shutter2'); await page.waitForTimeout(900);
