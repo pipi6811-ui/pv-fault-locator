@@ -457,6 +457,62 @@ console.log('\n── 9. 拍照頁關掉手動縮放 ──');
   await ctx.close();
 }
 
+console.log('\n── 10. 黃色條右上角多一顆小快門 ──');
+{
+  /* 底下那顆大的是主要的，這顆只是順手多一個。兩顆都要能拍，而且
+     停用狀態一定要同步——只設一顆的話，另一顆看起來還能按，按下去
+     卻沒反應，或對著已經中斷的串流拍。 */
+  const { ctx, page, errors } = await open({ w: 900, h: 430 });
+  ok('小快門在黃色條右欄', await page.evaluate(() =>
+     !!document.querySelector('.now .now-side #shutter2')));
+  ok('大快門還在（沒有被取代）', await page.isVisible('#shutter'));
+
+  const box = await page.locator('#shutter2').boundingBox();
+  const now = await page.locator('.now').boundingBox();
+  const cam = await page.locator('#camBox').boundingBox();
+  console.log(`     小快門 ${Math.round(box.width)}×${Math.round(box.height)}　`
+    + `x ${Math.round(box.x)}　取景框右緣 ${Math.round(cam.x + cam.width)}`);
+  ok('戴手套按得到（≥ 40px 高）', box.height >= 40, String(box.height));
+  ok('真的在右邊（取景框右側）', box.x >= cam.x + cam.width - 1,
+     JSON.stringify({ shot: Math.round(box.x), camRight: Math.round(cam.x + cam.width) }));
+  ok('在黃色條範圍內', box.y >= now.y - 1
+     && box.y + box.height <= now.y + now.height + 1,
+     JSON.stringify({ now: Math.round(now.y), shot: Math.round(box.y) }));
+
+  // 兩顆都能拍
+  await page.click('#shutter2'); await page.waitForTimeout(900);
+  ok('小快門拍得成', (await page.evaluate(() => window.__pv.photos.length)) === 1,
+     String(await page.evaluate(() => window.__pv.photos.length)));
+  await page.click('#shutter'); await page.waitForTimeout(900);
+  ok('大快門也拍得成', (await page.evaluate(() => window.__pv.photos.length)) === 2,
+     String(await page.evaluate(() => window.__pv.photos.length)));
+
+  // 停用狀態要一起走
+  const both = await page.evaluate(() => {
+    window.__pv._stopCam();
+    return { a: document.getElementById('shutter').disabled,
+             b: document.getElementById('shutter2').disabled };
+  });
+  console.log('     相機中斷後：' + JSON.stringify(both));
+  ok('相機中斷時兩顆一起停用', both.a === true && both.b === true, JSON.stringify(both));
+  ok('沒有 pageerror', errors.length === 0, errors.slice(0, 3).join(' | '));
+  await ctx.close();
+}
+
+console.log('\n── 11. 直式被擋時，小快門也不能拍 ──');
+{
+  // 遮罩蓋住大快門，但小快門在黃色條裡——要確認它也走同一條擋法
+  const { ctx, page } = await open({ w: 390, h: 844 });
+  ok('直式是擋住的', await page.evaluate(() => window.__pv._rotBlocked()) === true);
+  const n0 = await page.evaluate(() => window.__pv.photos.length);
+  await page.evaluate(() => document.getElementById('shutter2').click());
+  await page.waitForTimeout(800);
+  ok('小快門在直式時拍不出東西',
+     (await page.evaluate(() => window.__pv.photos.length)) === n0,
+     String(await page.evaluate(() => window.__pv.photos.length)));
+  await ctx.close();
+}
+
 console.log('\n════════════════════════');
 console.log(`  通過 ${pass} / 失敗 ${fail}`);
 console.log('════════════════════════');

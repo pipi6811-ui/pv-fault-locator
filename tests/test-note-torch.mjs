@@ -60,23 +60,19 @@ console.log('\n── 1. 備註欄在拍照頁，預設是空的 ──');
 {
   const { ctx, page, errors } = await open();
   ok('看得到按住說話的按鈕', await page.isVisible('#vnMic'));
-  /* 麥克風鈕在黃色條裡，跟 AI 開關同一欄。拍照當下才會動的東西都收在那裡，
-     手不用往下找。2026-12-02 之前它在快門下方。 */
-  ok('麥克風鈕在黃色條裡', await page.evaluate(() =>
+  /* 麥克風鈕在黃色條右欄，位置沒動過。2026-12-08 右欄上方多了一顆小快門，
+     AI 勾選讓位移到左欄，但麥克風留在原地。 */
+  ok('麥克風鈕在黃色條右欄', await page.evaluate(() =>
      !!document.querySelector('.now .now-side #vnMic')));
-  ok('跟 AI 開關在同一欄', await page.evaluate(() => {
-    const side = document.querySelector('.now-side');
-    return !!(side && side.contains(document.getElementById('nowAi'))
-                   && side.contains(document.getElementById('vnMic')));
-  }));
+  ok('AI 勾選移到左欄了', await page.evaluate(() =>
+     !!document.querySelector('.now .now-main #nowAi')));
   {
     // boundingBox() 給的是 {x,y,width,height}，沒有 top/bottom
     const m = await page.locator('#vnMic').boundingBox();
-    const a = await page.locator('#nowAiWrap').boundingBox();
-    const aiBottom = a.y + a.height;
-    console.log(`     AI y ${Math.round(a.y)}–${Math.round(aiBottom)}　麥克風 y ${Math.round(m.y)}–${Math.round(m.y + m.height)}　${Math.round(m.width)}×${Math.round(m.height)}`);
-    ok('麥克風在 AI 開關下面，沒有疊到', m.y >= aiBottom - 1,
-       JSON.stringify({ aiBottom: Math.round(aiBottom), micTop: Math.round(m.y) }));
+    const sh = await page.locator('#shutter2').boundingBox();
+    console.log(`     小快門 y ${Math.round(sh.y)}–${Math.round(sh.y + sh.height)}　麥克風 y ${Math.round(m.y)}–${Math.round(m.y + m.height)}　${Math.round(m.width)}×${Math.round(m.height)}`);
+    ok('麥克風在小快門下面，沒有疊到', m.y >= sh.y + sh.height - 1,
+       JSON.stringify({ shotBottom: Math.round(sh.y + sh.height), micTop: Math.round(m.y) }));
     ok('直拍時麥克風鈕夠大（≥ 44px）', m.height >= 44, String(m.height));
   }
   /* 長案場名不能跑到右欄底下——那一行要看得出現在在哪個案場。

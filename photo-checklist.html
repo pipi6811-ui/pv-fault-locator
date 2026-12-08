@@ -64,10 +64,21 @@
     padding:10px 14px;margin-bottom:10px;
     display:flex;align-items:flex-start;gap:10px;}
   .now-main{flex:1;min-width:0;}
+  /* 右欄由上到下：小快門、按住說話 */
   .now-side{flex-shrink:0;width:136px;display:flex;flex-direction:column;gap:6px;}
+  /* AI 勾選移到左欄、資訊底下 */
+  .now-ctl{display:flex;align-items:center;gap:10px;margin-top:6px;}
+  /* 右上角多出來的小快門。底下那顆大的才是主要的，這顆只是順手多一個，
+     所以做得比較小——但仍然 44px 以上，戴手套按得到。 */
+  .now-shot{min-height:44px;width:100%;font-family:var(--sans);
+    font-size:15px;font-weight:800;letter-spacing:.04em;
+    border:2px solid var(--ink);border-radius:9px;
+    background:var(--ink);color:var(--panel);cursor:pointer;}
+  .now-shot:disabled{opacity:.38;cursor:default;}
+  .now-shot:active:not(:disabled){transform:translateY(1px);}
   /* 戴手套也要按得到，所以整塊都是觸控區，文字跟底色一樣是深色系，
      不要在黃底上用灰字。 */
-  .now-ai{display:flex;align-items:center;justify-content:flex-end;
+  .now-ai{display:flex;align-items:center;
     gap:6px;min-height:32px;cursor:pointer;user-select:none;}
   .now-ai input{width:22px;height:22px;accent-color:var(--ink);margin:0;}
   .now-ai span{font-size:13px;font-weight:800;color:#5a4a06;white-space:nowrap;}
@@ -415,12 +426,14 @@
     #pShoot > .now .now-k{font-size:10px;letter-spacing:.1em;}
     #pShoot > .now .now-v{font-size:20px;}
     #pShoot > .now .now-meta{font-size:11px;margin-top:1px;}
-    /* 橫拍高度吃緊，右欄整個壓扁；麥克風鈕仍保持 40px 以上按得到 */
-    #pShoot > .now .now-side{width:112px;gap:4px;}
-    #pShoot > .now .now-ai{min-height:26px;}
+    /* 橫拍高度吃緊，整條黃色條壓扁；麥克風鈕仍保持 40px 以上按得到 */
+    #pShoot > .now .now-side{width:118px;gap:4px;}
+    #pShoot > .now .now-ctl{gap:8px;margin-top:5px;}
+    #pShoot > .now .now-ai{min-height:40px;}
     #pShoot > .now .now-ai span{font-size:12px;}
     #pShoot > .now .now-ai input{width:19px;height:19px;}
-    #pShoot > .now .now-mic{min-height:40px;font-size:13px;}
+    #pShoot > .now .now-mic{min-height:40px;font-size:13px;padding:0 10px;}
+    #pShoot > .now .now-shot{min-height:40px;font-size:14px;}
     #pShoot > .shutter{grid-area:shutter;margin:0;padding:18px 10px;font-size:18px;}
     /* 橫拍高度很吃緊，備註整塊壓扁，說明文字收起來（直拍時才顯示） */
     #pShoot > .vn{grid-area:vn;margin:0;padding:6px;}
@@ -505,14 +518,20 @@
         <div class="now-k">浮水印的檢查項目</div>
         <div class="now-v" id="nowItem">—</div>
         <div class="now-meta" id="nowMeta">—</div>
+        <div class="now-ctl">
+          <!-- AI 開關要開要關的時機都在拍照當下：辨識一直跳錯就想立刻關掉，
+               不該為了這件事跑去設定頁第 6 區再捲回來。
+               跟設定頁那個是同一個設定，改哪邊都一樣。
+               原本在右上角，位置讓給快門之後移到這裡。 -->
+          <label class="now-ai" id="nowAiWrap">
+            <input id="nowAi" type="checkbox"><span>AI 自動選</span>
+          </label>
+        </div>
       </div>
       <div class="now-side">
-        <!-- AI 開關放在這裡，是因為要開要關的時機都在拍照當下：辨識一直跳錯
-             就想立刻關掉，不該為了這件事跑去設定頁第 6 區再捲回來。
-             跟設定頁那個是同一個設定，改哪邊都一樣。 -->
-        <label class="now-ai" id="nowAiWrap">
-          <input id="nowAi" type="checkbox"><span>AI 自動選</span>
-        </label>
+        <!-- 右上角多一顆小快門（原本 AI 勾選的位置）。底下那顆大的留著，
+             兩顆都按得到——橫拍兩手握著時，右上角這顆比較順手。 -->
+        <button class="now-shot" id="shutter2" type="button" disabled>拍照</button>
         <button class="now-mic" id="vnMic" type="button">🎤 按住說話</button>
       </div>
     </div>
@@ -1425,6 +1444,12 @@ function renderItemBtns(){
 }
 
 /* ═══════════ 相機 ═══════════ */
+/* 兩顆快門：底下那顆大的，和黃色條右上角那顆。
+   停用狀態一定要一起設——只設一顆的話，另一顆看起來還能按，
+   按下去卻沒反應（或對著死掉的串流拍）。 */
+function shutterOff(v){
+  [$("shutter"),$("shutter2")].forEach(function(b){ if(b) b.disabled=!!v; });
+}
 var stream=null, facing="environment", camReady=false;
 /* 同時只能有一個 getUserMedia 在飛。
    iOS 碰到兩個重疊會把它們一起中止，丟 AbortError: The operation was aborted.，
@@ -1444,7 +1469,7 @@ function stopCam(){
   // 關掉相機就一定要把狀態降下來。少了這兩行，畫面已經凍住、快門卻看起來還能按，
   // 按下去是對一條死掉的串流拍照。
   camReady=false;
-  if($("shutter")) $("shutter").disabled=true;
+  shutterOff(true);
 }
 /* 離開 App（切到別的 App、鎖螢幕、來電）時系統會把相機串流收走，回到前景
    不會自己復原。沒有這段的話，回來就是畫面凍住、快門按不動。 */
@@ -1712,7 +1737,7 @@ function startCam(){
   if(camBusy){ camAgain=true; return; }
   camBusy=true; camAgain=false;
   var done=function(){ camBusy=false; if(camAgain) startCam(); };
-  camReady=false; $("shutter").disabled=true; stopCam();
+  camReady=false; shutterOff(true); stopCam();
   var gen=camGen;                                  // stopCam() 已經把它推到最新
   var stale=function(){ return gen!==camGen; };
   if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){
@@ -1738,7 +1763,7 @@ function startCam(){
     });
     return v.play();
   }).then(function(){
-    camReady=true; $("shutter").disabled=false;
+    camReady=true; shutterOff(false);
     $("camMsg").style.display="none"; $("camMsg").dataset.retry="";
     readZoomCaps();
     /* 換鏡頭、相機被收走再回來，都會走到這裡重新拿到一條新的 track。
@@ -2635,7 +2660,7 @@ function shoot(){
   /* 直式時不給拍。遮罩已經蓋住快門，但藍牙遙控器和鍵盤按得到——
      擋在這裡才是真的擋住，而不是只擋住看得見的那條路。 */
   if(rotBlocked()){ renderRotGate(); fb("err"); return; }
-  busy=true; $("shutter").disabled=true;
+  busy=true; shutterOff(true);
 
   var cv=$("work"), clean, pending;
   /* 這一段是同步的。它若丟例外，下面的 promise 鏈根本不會建立，最後那個
@@ -2667,7 +2692,7 @@ function shoot(){
     clean=to224(cv);
     pending=classify(cv);
   }catch(err){
-    busy=false; $("shutter").disabled=!camReady;
+    busy=false; shutterOff(!camReady);
     fb("err");
     // 多半是相機被系統收走了，重開一次比叫使用者自己重新整理實際
     stopCam(); wakeCam();
@@ -2726,7 +2751,7 @@ function shoot(){
     fb("err");
     alert("拍照失敗："+errText(err)+"\n\n若是空間不足，請先上傳或刪除部分照片。");
   }).then(function(){
-    busy=false; $("shutter").disabled=!camReady;
+    busy=false; shutterOff(!camReady);
   });
 }
 
@@ -5251,7 +5276,7 @@ Array.prototype.forEach.call(document.querySelectorAll(".tab"),function(t){
 });
 
 /* ═══════════ 離線快取 ═══════════ */
-var APP_VERSION="2026-12-08b";
+var APP_VERSION="2026-12-08c";
 $("ver").textContent="版本 "+APP_VERSION;
 
 function initSW(){
@@ -5315,6 +5340,7 @@ $("btnSwUpdate").addEventListener("click",function(){
 
 /* ═══════════ 啟動 ═══════════ */
 $("shutter").addEventListener("click",shoot);
+$("shutter2").addEventListener("click",shoot);
 /* 點取景畫面就拍照。面積比快門鍵大得多，戴手套好按；遙控器若是以指標
    （滑鼠／游標）身分連上手機的，這一點也會被當成點擊而能拍照——鍵盤那條路
    走不通時，這是唯一還可能通的。變焦按鈕在畫面上，要排除掉，不然按 0.5×
