@@ -284,6 +284,57 @@ console.log('\n── 7. 換頁要放掉麥克風 ──');
   ok('換到設定頁後也不在錄音', (await page.evaluate(() => window.__pv._recing)) === false);
   await page.click('.tab[data-p="pShoot"]'); await page.waitForTimeout(300);
   ok('回到拍照頁備註欄還在', await page.isVisible('#vnText'));
+
+  await ctx.close();
+}
+
+console.log('\n── 7b. 沒有閃光燈的手機，換頁一樣要放掉麥克風 ──');
+{
+  /* 2026-12-08 之前 onTabShoot 裡的 `if(!torchCaps) return;` 擋在 vnStop
+     前面，所以沒有閃光燈的手機（多數 iPhone）換頁時麥克風一直開著，
+     而且完全看不出來。
+
+     驗這條不能去換 window.__pv._vnStop——onTabShoot 呼叫的是模組內部那個
+     函式，換外面的 hook 攔不到，測試會變成永遠通過的假測試。
+     所以改成灌一個假的 SpeechRecognition，讓它真的進入錄音狀態，
+     再看換頁之後有沒有停下來。 */
+  const ctx = await browser.newContext({
+    viewport: { width: 390, height: 844 }, permissions: ['camera', 'microphone'],
+    isMobile: true, hasTouch: true });
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  page.on('dialog', d => d.accept());
+  await page.addInitScript(() => {
+    function FakeSR() {}
+    FakeSR.prototype.start = function () {
+      if (this.onstart) this.onstart();
+    };
+    FakeSR.prototype.stop = function () {
+      if (this.onend) this.onend();
+    };
+    FakeSR.prototype.abort = FakeSR.prototype.stop;
+    window.SpeechRecognition = FakeSR;
+    window.webkitSpeechRecognition = FakeSR;
+  });
+  await page.goto(URL, { waitUntil: 'domcontentloaded' });
+  await page.waitForTimeout(2200);
+  await page.waitForFunction(() => !document.getElementById('shutter').disabled, null, { timeout: 15000 });
+  await page.evaluate(() => window.__pv._setRotSkip(true));
+
+  ok('假的語音介面有被認到', (await page.evaluate(() => window.__pv._hasSR)) === true);
+  // 明確模擬「這支手機沒有閃光燈」——就是會踩到那個 return 的情況
+  await page.evaluate(() => window.__pv._setTorchCaps(false));
+
+  await page.dispatchEvent('#vnMic', 'pointerdown', { pointerId: 1, bubbles: true });
+  await page.waitForTimeout(300);
+  ok('按住之後真的在錄音', (await page.evaluate(() => window.__pv._recing)) === true,
+     String(await page.evaluate(() => window.__pv._recing)));
+
+  await page.click('.tab[data-p="pSet"]'); await page.waitForTimeout(400);
+  ok('換頁之後麥克風放掉了', (await page.evaluate(() => window.__pv._recing)) === false,
+     String(await page.evaluate(() => window.__pv._recing)));
+  ok('沒有 pageerror', errors.length === 0, errors.slice(0, 3).join(' | '));
   await ctx.close();
 }
 
