@@ -546,11 +546,17 @@
           </label>
         </div>
       </div>
+      <!-- 順序是「按住說話在上、拍照在下」，不是隨便排的。
+
+           使用者用的是藍牙相機手把，它實體點的是螢幕上一個固定的點——
+           橫拍時那個點落在這一欄由上往下數的第二格。拍照要擺在那一格，
+           手把按下去才會拍到照片。
+
+           手指按得到哪一顆不是重點（兩顆都在拇指範圍內），手把點不到才是
+           真的不能用。所以這個順序不要為了「視覺上快門該在上面」改掉。 -->
       <div class="now-side">
-        <!-- 右上角多一顆小快門（原本 AI 勾選的位置）。底下那顆大的留著，
-             兩顆都按得到——橫拍兩手握著時，右上角這顆比較順手。 -->
-        <button class="now-shot" id="shutter2" type="button" disabled>拍照</button>
         <button class="now-mic" id="vnMic" type="button">🎤 按住說話</button>
+        <button class="now-shot" id="shutter2" type="button" disabled>拍照</button>
       </div>
     </div>
 
@@ -5411,7 +5417,7 @@ Array.prototype.forEach.call(document.querySelectorAll(".tab"),function(t){
 });
 
 /* ═══════════ 離線快取 ═══════════ */
-var APP_VERSION="2026-12-09c";
+var APP_VERSION="2026-12-09d";
 $("ver").textContent="版本 "+APP_VERSION;
 
 function initSW(){
