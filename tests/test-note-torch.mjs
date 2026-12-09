@@ -70,9 +70,14 @@ console.log('\n── 1. 備註欄在拍照頁，預設是空的 ──');
     // boundingBox() 給的是 {x,y,width,height}，沒有 top/bottom
     const m = await page.locator('#vnMic').boundingBox();
     const sh = await page.locator('#shutter2').boundingBox();
-    console.log(`     小快門 y ${Math.round(sh.y)}–${Math.round(sh.y + sh.height)}　麥克風 y ${Math.round(m.y)}–${Math.round(m.y + m.height)}　${Math.round(m.width)}×${Math.round(m.height)}`);
-    ok('麥克風在小快門下面，沒有疊到', m.y >= sh.y + sh.height - 1,
-       JSON.stringify({ shotBottom: Math.round(sh.y + sh.height), micTop: Math.round(m.y) }));
+    console.log(`     麥克風 y ${Math.round(m.y)}–${Math.round(m.y + m.height)}　小快門 y ${Math.round(sh.y)}–${Math.round(sh.y + sh.height)}`);
+    /* 2026-12-09：順序改成「按住說話在上、拍照在下」。
+
+       使用者用藍牙相機手把，它實體點的是螢幕上一個固定的點，橫拍時落在
+       這一欄由上往下數的第二格。拍照一定要在那一格，手把按下去才拍得到。
+       這條不是美觀問題——排錯了手把就完全不能用。 */
+    ok('拍照在麥克風下面（手把點的是第二格）', sh.y >= m.y + m.height - 1,
+       JSON.stringify({ micBottom: Math.round(m.y + m.height), shotTop: Math.round(sh.y) }));
     ok('直拍時麥克風鈕夠大（≥ 44px）', m.height >= 44, String(m.height));
   }
   /* 長案場名不能跑到右欄底下——那一行要看得出現在在哪個案場。

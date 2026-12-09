@@ -497,12 +497,17 @@ console.log('\n── 10. 黃色條右上角多一顆小快門 ──');
   ok('在黃色條範圍內', box.y >= now.y - 1
      && box.y + box.height <= now.y + now.height + 1,
      JSON.stringify({ now: Math.round(now.y), shot: Math.round(box.y) }));
-  /* 2026-12-09：曾經釘過「離畫面頂端至少 18px」（避開 iPhone 下拉控制中心
-     的手勢區），使用者試過之後要求改回原位，所以那條拿掉了。
-     這裡只確認它貼齊黃色條的內距、沒有多出來的偏移。 */
-  console.log(`     距離畫面頂端 ${Math.round(box.y)}px`);
-  ok('沒有額外往下偏移（貼齊黃色條內距）', box.y - now.y <= 10,
-     JSON.stringify({ now: Math.round(now.y), shot: Math.round(box.y) }));
+  /* 位置的依據是藍牙相機手把實體點的那個點，不是看起來順不順眼。
+     橫拍時那個點落在右欄由上往下數的第二格——所以拍照要在麥克風下面，
+     而且要涵蓋原本麥克風佔的那一帶（y 59–99）。 */
+  const mic = await page.locator('#vnMic').boundingBox();
+  console.log(`     麥克風 y ${Math.round(mic.y)}–${Math.round(mic.y + mic.height)}　`
+    + `拍照 y ${Math.round(box.y)}–${Math.round(box.y + box.height)}`);
+  ok('拍照在麥克風下面（手把點的是第二格）', box.y >= mic.y + mic.height - 1,
+     JSON.stringify({ micBottom: Math.round(mic.y + mic.height), shotTop: Math.round(box.y) }));
+  ok('涵蓋手把會點到的那一帶（y 59–99）',
+     box.y <= 59 && box.y + box.height >= 99,
+     JSON.stringify({ top: Math.round(box.y), bottom: Math.round(box.y + box.height) }));
   ok('黃色條沒有被撐高', Math.round(now.height) <= 150, String(Math.round(now.height)));
 
   /* 橫拍只剩小快門（大的讓位給維運選項），所以這裡只測小的；
