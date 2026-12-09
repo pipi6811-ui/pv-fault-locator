@@ -64,16 +64,20 @@
     padding:10px 14px;margin-bottom:10px;
     display:flex;align-items:flex-start;gap:10px;}
   .now-main{flex:1;min-width:0;}
-  /* 右欄由上到下：小快門、按住說話 */
-  .now-side{flex-shrink:0;width:136px;display:flex;flex-direction:column;gap:6px;}
+  /* 右欄由上到下：快門、按住說話。
+     align-self:stretch 是為了讓這一欄跟左欄一樣高——快門才有空間長大，
+     把手把會點到的那一帶 (橫拍 y≈58) 收進中間。gap 的那幾 px 不接受點擊，
+     是兩顆之間刻意留的死區。 */
+  .now-side{flex-shrink:0;width:136px;align-self:stretch;
+    display:flex;flex-direction:column;gap:8px;}
   /* AI 勾選移到左欄、資訊底下 */
   .now-ctl{display:flex;align-items:center;gap:10px;margin-top:6px;}
-  /* 右上角多出來的小快門。底下那顆大的才是主要的，這顆只是順手多一個，
-     所以做得比較小——但仍然 44px 以上，戴手套按得到。 */
-  /* 2026-12-09：曾經往下讓 14px，理由是橫拍時這顆距離螢幕頂端只有 8px，
-     會落在 iPhone 下拉控制中心的手勢區。使用者試過之後要求改回原位，
-     所以這裡不再加 margin——若之後真的誤觸到控制中心，那是這個取捨的代價。 */
-  .now-shot{min-height:44px;width:100%;font-family:var(--sans);
+  /* 右上角的快門。橫拍時底下那顆大的不顯示，這顆就是唯一的快門，而且是
+     藍牙手把實際點到的那一顆，所以 flex:1 讓它吃滿這一欄剩下的高度：
+     目標是把手把點 (868,58) 收在中間，上下都有 20px 以上的邊距。
+     歷史：12-09 曾往下讓 14px（避開 iPhone 下拉控制中心），又改回原位，
+     再試過「擺在麥克風下面」——三次都是在猜，真正的依據是手把點的座標。 */
+  .now-shot{flex:1 1 auto;min-height:44px;width:100%;font-family:var(--sans);
     font-size:15px;font-weight:800;letter-spacing:.04em;
     border:2px solid var(--ink);border-radius:9px;
     background:var(--ink);color:var(--panel);cursor:pointer;}
@@ -87,8 +91,9 @@
   .now-ai span{font-size:13px;font-weight:800;color:#5a4a06;white-space:nowrap;}
   /* 關掉時整塊變淡，一眼看得出現在是關的 */
   .now-ai.off span{opacity:.55;}
-  /* 按住說話。放在黃色條裡，手不用往下找；高度 44px，戴手套按得到。 */
-  .now-mic{min-height:44px;padding:0 6px;font-family:var(--sans);
+  /* 按住說話。放在黃色條裡，手不用往下找；高度 44px，戴手套按得到。
+     flex:0 0 auto——它不跟快門搶高度，多出來的空間全給快門。 */
+  .now-mic{flex:0 0 auto;min-height:44px;padding:0 6px;font-family:var(--sans);
     font-size:14px;font-weight:800;border:2px solid var(--ink);border-radius:9px;
     background:#fff;color:var(--ink);cursor:pointer;white-space:nowrap;
     user-select:none;-webkit-user-select:none;touch-action:none;}
@@ -442,8 +447,10 @@
     #pShoot > .now .now-k{font-size:10px;letter-spacing:.1em;}
     #pShoot > .now .now-v{font-size:20px;}
     #pShoot > .now .now-meta{font-size:11px;margin-top:1px;}
-    /* 橫拍高度吃緊，整條黃色條壓扁；麥克風鈕仍保持 40px 以上按得到 */
-    #pShoot > .now .now-side{width:118px;gap:4px;}
+    /* 橫拍高度吃緊，整條黃色條壓扁；麥克風鈕仍保持 40px 以上按得到。
+       gap 留 6px：那一條是兩顆之間不接受點擊的死區，手把擦到邊緣
+       寧可什麼都不發生，也不要誤按到麥克風。 */
+    #pShoot > .now .now-side{width:118px;gap:6px;}
     #pShoot > .now .now-ctl{gap:8px;margin-top:5px;}
     #pShoot > .now .now-ai{min-height:40px;}
     #pShoot > .now .now-ai span{font-size:12px;}
@@ -546,17 +553,26 @@
           </label>
         </div>
       </div>
-      <!-- 順序是「按住說話在上、拍照在下」，不是隨便排的。
+      <!-- 這一欄的尺寸是量出來的，不是排版美感。
 
-           使用者用的是藍牙相機手把，它實體點的是螢幕上一個固定的點——
-           橫拍時那個點落在這一欄由上往下數的第二格。拍照要擺在那一格，
-           手把按下去才會拍到照片。
+           使用者用藍牙相機手把，它實體點的是螢幕上一個固定的點：原生相機
+           App 那顆翻轉鏡頭鍵的位置。那顆在直拍時的圓心是實體像素 (1109,2605)
+           ／2778×1284 的 iPhone，換算成橫拍的 CSS 座標是 (868, 58)。
 
-           手指按得到哪一顆不是重點（兩顆都在拇指範圍內），手把點不到才是
-           真的不能用。所以這個順序不要為了「視覺上快門該在上面」改掉。 -->
+           所以「拍照要蓋住 (868,58)，而且要留夠邊距」才是這一欄唯一的需求。
+           先前排成「按住說話在上、拍照在下」時快門上緣在 52，離 58 只有 6px，
+           接觸面一跨過去就變成 pointerdown 落在麥克風、click 落在快門，
+           兩顆同時觸發——使用者回報「會拍照，但也會按到按住說話」。
+
+           現在改成快門在上、吃滿剩下的高度（橫拍約 y 8–82），58 落在中間，
+           上下各有 20px 以上的餘裕；兩顆中間留 6px 的空隙，那一條不接受點擊，
+           擦到邊緣就什麼都不會發生，不會再誤按到麥克風。
+
+           要改這一欄的高度或順序之前，先跑 tests/ 裡那條「手把點 (868,58)」
+           的測試。這不是視覺偏好，排錯了手把就不能用。 -->
       <div class="now-side">
-        <button class="now-mic" id="vnMic" type="button">🎤 按住說話</button>
         <button class="now-shot" id="shutter2" type="button" disabled>拍照</button>
+        <button class="now-mic" id="vnMic" type="button">🎤 按住說話</button>
       </div>
     </div>
 
@@ -2590,6 +2606,9 @@ if(window.matchMedia){
       不會假裝按了有用。 */
 var SR=window.SpeechRecognition||window.webkitSpeechRecognition;
 var srec=null, recing=false, recGot="", recErr="";
+/* 誤觸判斷：按下的時刻，以及「這一次是不是一按就放」。
+   藍牙相機手把點在快門邊緣時會擦到麥克風鈕，那不是要說話。 */
+var micDownAt=0, micTap=false;
 
 function noteText(){ return ($("vnText").value||"").trim(); }
 /* 備註欄平常收起來，佔的空間讓給維運選項。
@@ -2666,6 +2685,9 @@ function vnStart(){
     $("vnMic").classList.remove("rec");
     $("vnMic").textContent="🎤 按住說話";
     $("vnLive").classList.add("hidden"); $("vnLive").textContent="";
+    /* 誤觸（一按就放）：安靜收掉。留一行紅字在那邊，使用者會以為
+       辨識壞了，其實只是手把擦到邊。 */
+    if(micTap){ micTap=false; vnHint(""); renderVnState(); return; }
     if(recGot.trim()){ vnAppend(recGot); vnHint("辨識完成，可以直接改。"); }
     else vnHint(recErr||"沒有辨識到內容，再試一次或直接打字。",recErr?"bad":"");
     renderVnState();
@@ -2701,10 +2723,23 @@ function initVoiceNote(){
     ev.preventDefault();
     // 按住的過程中手指可能滑出按鈕，放開事件才收得到
     try{ mic.setPointerCapture(ev.pointerId); }catch(e){}
+    micDownAt=Date.now(); micTap=false;
+    /* vnStart() 一定要留在 pointerdown 裡同步呼叫。
+       Safari 要求語音辨識在使用者手勢的當下啟動，包成 setTimeout
+       （例如「按滿 180ms 才真的開始」）手勢就過期了，iPhone 上會直接
+       開不起來。所以誤觸是在放開的時候回收，不是延後啟動。 */
     vnStart();
   });
   ["pointerup","pointercancel"].forEach(function(n){
-    mic.addEventListener(n,function(){ vnStop(); });
+    mic.addEventListener(n,function(){
+      /* 瞬間放開＝不是要說話。藍牙手把或手指擦過按鈕邊緣會產生這種
+         一按就放的點擊；180ms 內沒有人講得完一個字。
+         當成誤觸收乾淨：不要留「沒有辨識到內容」的紅字，也不要因此
+         把備註欄打開（vnUsed 是 vnStart() 設的）。 */
+      micTap=(Date.now()-micDownAt)<180;
+      if(micTap) vnUsed=false;
+      vnStop();
+    });
   });
   // 鍵盤／藍牙遙控器可能讓按鈕拿到 focus 後按空白鍵，那是「點一下」不是「按住」
   mic.addEventListener("click",function(ev){ ev.preventDefault(); });
@@ -5417,7 +5452,7 @@ Array.prototype.forEach.call(document.querySelectorAll(".tab"),function(t){
 });
 
 /* ═══════════ 離線快取 ═══════════ */
-var APP_VERSION="2026-12-09d";
+var APP_VERSION="2026-12-09e";
 $("ver").textContent="版本 "+APP_VERSION;
 
 function initSW(){
