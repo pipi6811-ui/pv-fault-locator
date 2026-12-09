@@ -1991,7 +1991,16 @@ function stamp(cv,o){
    舊框大小優先用記錄裡存的 box；2026-12-08 之前拍的沒有這欄，就用它
    自己記的那組值重算一次——那時候還不能編輯，所以記的就是當初蓋的。 */
 function restamp(p,next){
-  return blobToImg(p.blob).then(function(im){
+  /* 最後一招：畫面上那張預覽正在用的 objectURL（urlCache）。
+     那條 URL 是照片第一次顯示時就建好的，建的時候 blob 還讀得出來。
+     新建一條失敗不代表這條舊的也失敗——使用者遇到的正是這種情形：
+     createImageBitmap 掛了，但對話框上面那張預覽圖好端端地顯示著。
+     這條不 revoke，因為預覽還在用它。 */
+  return blobToImg(p.blob).catch(function(e){
+    var u=urlCache[p.id];
+    if(!u) throw e;
+    return imgFromURL(u,false);
+  }).then(function(im){
     var cv=document.createElement("canvas");
     cv.width=im.naturalWidth||im.width;
     cv.height=im.naturalHeight||im.height;
@@ -2190,14 +2199,40 @@ function keepSample(c224,label,when){
       .catch(function(){ return sampAdd(rec); });
   }).catch(function(){});
 }
-function blobToImg(blob){
-  if(typeof createImageBitmap==="function") return createImageBitmap(blob);
+/* 從一個 objectURL 讀成 <img>。own=true 代表這個 URL 是這裡建的，
+   用完要收掉；傳 false 是因為那條 URL 還有別人在用（例如畫面上的預覽圖），
+   收掉的話那張預覽會變成破圖。 */
+function imgFromURL(u,own){
   return new Promise(function(res,rej){
-    var u=URL.createObjectURL(blob), im=new Image();
-    im.onload=function(){ URL.revokeObjectURL(u); res(im); };
-    im.onerror=function(){ URL.revokeObjectURL(u); rej(new Error("縮圖讀取失敗")); };
+    var im=new Image();
+    im.onload=function(){ if(own) URL.revokeObjectURL(u); res(im); };
+    im.onerror=function(){ if(own) URL.revokeObjectURL(u);
+      rej(new Error("照片讀不出來")); };
     im.src=u;
   });
+}
+/* 把 blob 讀成可以 drawImage 的東西。
+
+   createImageBitmap 比較快，但在 iOS Safari 上會失敗：
+     An error occured reading the Blob argument to createImageBitmap
+   （occured 是 WebKit 自己的拼字錯誤）
+
+   對應 WebKit Bug 240216「Safari corrupts already-rendered blobs after
+   saving to IndexedDB」——blob 存進 IndexedDB、頁面重載、再用同一個 key
+   存回去之後，size 看起來正常但 createImageBitmap 讀不出內容。本專案上傳
+   成功後會做 `p.uploaded=true; dbPut(p)`，正好就是同一個 key 重存整筆。
+
+   重點是**同一顆 blob 用 <img> 配 objectURL 還是讀得出來**（使用者回報
+   當下，對話框上面那張預覽圖是正常顯示的）。所以失敗要退回 <img> 這條路，
+   不能像以前那樣「有 createImageBitmap 就只用它」——那個 if 讓底下寫好的
+   備援永遠走不到。 */
+function blobToImg(blob){
+  if(typeof createImageBitmap==="function"){
+    return createImageBitmap(blob).catch(function(){
+      return imgFromURL(URL.createObjectURL(blob),true);
+    });
+  }
+  return imgFromURL(URL.createObjectURL(blob),true);
 }
 // 補算還沒有特徵向量的樣本，onStep 回報進度
 function fillEmbeddings(samples,onStep){
@@ -5452,7 +5487,7 @@ Array.prototype.forEach.call(document.querySelectorAll(".tab"),function(t){
 });
 
 /* ═══════════ 離線快取 ═══════════ */
-var APP_VERSION="2026-12-09e";
+var APP_VERSION="2026-12-09f";
 $("ver").textContent="版本 "+APP_VERSION;
 
 function initSW(){

@@ -77,7 +77,10 @@ async function shootOne(page, area, work, item) {
 async function boxEdges(page, id) {
   return page.evaluate(async (pid) => {
     const p = window.__pv.photos.filter(x => x.id === pid)[0];
-    const im = await createImageBitmap(p.blob);
+    /* 2b 那一節把 createImageBitmap 換成一定失敗的版本，
+       量測不能跟著壞掉——那裡會把原版存在 __realCIB。 */
+    const cib = window.__realCIB || createImageBitmap;
+    const im = await cib(p.blob);
     const cv = document.createElement('canvas');
     cv.width = im.width; cv.height = im.height;
     cv.getContext('2d').drawImage(im, 0, 0);
@@ -103,7 +106,10 @@ async function boxEdges(page, id) {
 async function boxSum(page, id) {
   return page.evaluate(async (pid) => {
     const p = window.__pv.photos.filter(x => x.id === pid)[0];
-    const im = await createImageBitmap(p.blob);
+    /* 2b 那一節把 createImageBitmap 換成一定失敗的版本，
+       量測不能跟著壞掉——那裡會把原版存在 __realCIB。 */
+    const cib = window.__realCIB || createImageBitmap;
+    const im = await cib(p.blob);
     const cv = document.createElement('canvas');
     cv.width = im.width; cv.height = im.height;
     const c = cv.getContext('2d');
@@ -213,6 +219,77 @@ console.log('\n── 2. 改了項目，浮水印要跟著重蓋 ──');
   await ctx.close();
 }
 
+console.log('\n── 2b. createImageBitmap 壞掉時，改照片仍然要成功 ──');
+{
+  /* 使用者實機回報：按「存檔並重蓋浮水印」跳出
+       改不了：An error occured reading the Blob argument to createImageBitmap
+     （occured 是 WebKit 自己的拼字錯誤，所以這行是 Safari 丟的）
+
+     關鍵線索是對話框上面那張預覽圖**有正常顯示出來**。預覽用的是
+     URL.createObjectURL(p.blob) 配 <img>，跟 createImageBitmap 同一顆 blob——
+     也就是 blob 讀得到，只有 createImageBitmap 這條路讀不到。
+
+     對應 WebKit Bug 240216「Safari corrupts already-rendered blobs after
+     saving to IndexedDB」：blob 存進 IndexedDB、頁面重載、再用同一個 key
+     存回去之後，size 看起來正常但讀不出內容。本專案上傳成功後會做
+     `p.uploaded=true; dbPut(p)`，正是用同一個 key 重存整筆（含 blob）。
+
+     blobToImg() 本來就有 <img> 的備援路徑，但寫成「有 createImageBitmap
+     就直接用」，沒有 catch——所以備援永遠不會被走到。
+
+     這條測試把 createImageBitmap 換成一定失敗的版本，驗證備援真的接得住。 */
+  const { ctx, page, errors } = await open();
+  await page.addInitScript(() => {
+    // 留一份原始的給量測用，順便確認「真的是走備援」而不是悄悄沒被呼叫
+    window.__realCIB = window.createImageBitmap.bind(window);
+    window.__cibCalls = 0;
+    window.createImageBitmap = function () {
+      window.__cibCalls++;
+      return Promise.reject(new Error(
+        'An error occured reading the Blob argument to createImageBitmap'));
+    };
+  });
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.waitForTimeout(2200);
+  await page.waitForFunction(() => !document.getElementById('shutter').disabled, null, { timeout: 15000 });
+  await page.evaluate(() => window.__pv._setRotSkip(true));
+  await page.evaluate(() => window.__pv._setNasUrl('/fake-nas.php'));
+
+  await shootOne(page, '甲案場', '例行維護保養', '模組');
+  const id = await page.evaluate(() => window.__pv.photos[0].id);
+  const sumBefore = await boxSum(page, id);
+
+  await page.click('.tab[data-p="pShots"]'); await page.waitForTimeout(400);
+  await page.click('.thumb .edit'); await page.waitForTimeout(400);
+  ok('對話框打開了', await page.isVisible('#edit'));
+
+  await page.selectOption('#edItem', '監控箱'); await page.waitForTimeout(150);
+  await page.click('#btnEdSave');
+  await page.waitForTimeout(2500);
+
+  const state = await page.evaluate(() => ({
+    open: document.getElementById('edit').classList.contains('on'),
+    msg: (document.getElementById('edState') || {}).textContent || '',
+    calls: window.__cibCalls,
+    item: window.__pv.photos[0].item,
+  }));
+  console.log('     ' + JSON.stringify(state));
+
+  ok('createImageBitmap 真的被呼叫過（測試有打中那條路）', state.calls > 0,
+     String(state.calls));
+  ok('沒有留下「改不了」的錯誤', state.msg.indexOf('改不了') < 0, state.msg.slice(0, 90));
+  ok('對話框關起來了（代表存檔成功）', state.open === false, JSON.stringify(state));
+  ok('記錄的項目真的改了', state.item === '監控箱', state.item);
+
+  /* 光是「沒有報錯」不夠——浮水印必須真的重蓋過。
+     只改記錄不改像素的話，照片上還是寫著舊項目，而驗收的人看的是照片。 */
+  const sumAfter = await boxSum(page, id);
+  ok('浮水印真的重蓋了（像素變了）', sumAfter !== sumBefore,
+     JSON.stringify({ before: sumBefore, after: sumAfter }));
+  ok('沒有 pageerror', errors.length === 0, errors.slice(0, 3).join(' | '));
+  await ctx.close();
+}
+
 console.log('\n── 3. 改日期：浮水印、資料夾、檔名都要跟著走 ──');
 {
   const { ctx, page, errors, ups } = await open();
@@ -282,7 +359,10 @@ console.log('\n── 4. 備註：加上去、改掉、清掉 ──');
 
   const darkWithNote = await page.evaluate(async (pid) => {
     const p = window.__pv.photos.filter(x => x.id === pid)[0];
-    const im = await createImageBitmap(p.blob);
+    /* 2b 那一節把 createImageBitmap 換成一定失敗的版本，
+       量測不能跟著壞掉——那裡會把原版存在 __realCIB。 */
+    const cib = window.__realCIB || createImageBitmap;
+    const im = await cib(p.blob);
     const cv = document.createElement('canvas');
     cv.width = im.width; cv.height = im.height;
     const c = cv.getContext('2d');
@@ -316,7 +396,10 @@ console.log('\n── 4. 備註：加上去、改掉、清掉 ──');
      那兩行字不見了，深色像素一定要明顯變少；有殘影的話會幾乎不變。 */
   const darkIn = (pid) => page.evaluate(async (id2) => {
     const p = window.__pv.photos.filter(x => x.id === id2)[0];
-    const im = await createImageBitmap(p.blob);
+    /* 2b 那一節把 createImageBitmap 換成一定失敗的版本，
+       量測不能跟著壞掉——那裡會把原版存在 __realCIB。 */
+    const cib = window.__realCIB || createImageBitmap;
+    const im = await cib(p.blob);
     const cv = document.createElement('canvas');
     cv.width = im.width; cv.height = im.height;
     const c = cv.getContext('2d');
@@ -742,7 +825,10 @@ console.log('\n── 15. 區域改短了，框不能縮到露出舊字 ──')
   // 框裡不該還留著舊的長案場名——深色像素要變少
   const dark = (pid) => page.evaluate(async (i2) => {
     const p = window.__pv.photos.filter(x => x.id === i2)[0];
-    const im = await createImageBitmap(p.blob);
+    /* 2b 那一節把 createImageBitmap 換成一定失敗的版本，
+       量測不能跟著壞掉——那裡會把原版存在 __realCIB。 */
+    const cib = window.__realCIB || createImageBitmap;
+    const im = await cib(p.blob);
     const cv = document.createElement('canvas');
     cv.width = im.width; cv.height = im.height;
     const c = cv.getContext('2d'); c.drawImage(im, 0, 0);
