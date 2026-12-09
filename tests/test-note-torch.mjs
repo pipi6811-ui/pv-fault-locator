@@ -71,13 +71,18 @@ console.log('\n── 1. 備註欄在拍照頁，預設是空的 ──');
     const m = await page.locator('#vnMic').boundingBox();
     const sh = await page.locator('#shutter2').boundingBox();
     console.log(`     麥克風 y ${Math.round(m.y)}–${Math.round(m.y + m.height)}　小快門 y ${Math.round(sh.y)}–${Math.round(sh.y + sh.height)}`);
-    /* 2026-12-09：順序改成「按住說話在上、拍照在下」。
-
-       使用者用藍牙相機手把，它實體點的是螢幕上一個固定的點，橫拍時落在
-       這一欄由上往下數的第二格。拍照一定要在那一格，手把按下去才拍得到。
-       這條不是美觀問題——排錯了手把就完全不能用。 */
-    ok('拍照在麥克風下面（手把點的是第二格）', sh.y >= m.y + m.height - 1,
-       JSON.stringify({ micBottom: Math.round(m.y + m.height), shotTop: Math.round(sh.y) }));
+    /* 2026-12-09：快門在上、按住說話在下，而且兩顆之間要留一條不接受
+       點擊的死區。死區是給藍牙相機手把用的——它點在快門邊緣時，擦到的
+       應該是空白，不是麥克風。真正釘住手把座標的那條在 edit-rotate，
+       這裡只確認上下關係和死區還在。 */
+    ok('按住說話在拍照下面', m.y >= sh.y + sh.height - 1,
+       JSON.stringify({ shotBottom: Math.round(sh.y + sh.height), micTop: Math.round(m.y) }));
+    ok('兩顆之間留了死區（≥ 4px）', m.y - (sh.y + sh.height) >= 4,
+       String(Math.round(m.y - (sh.y + sh.height))));
+    ok('死區不吃點擊', await page.evaluate(([mt, sb, x]) => {
+      const e = document.elementFromPoint(x, (mt + sb) / 2);
+      return !e || (e.id !== 'vnMic' && e.id !== 'shutter2');
+    }, [m.y, sh.y + sh.height, m.x + m.width / 2]));
     ok('直拍時麥克風鈕夠大（≥ 44px）', m.height >= 44, String(m.height));
   }
   /* 長案場名不能跑到右欄底下——那一行要看得出現在在哪個案場。
@@ -411,6 +416,67 @@ console.log('\n── 7c. 按過「按住說話」就打開備註欄，沒辨識
   ok('再按一次又打開', await page.isVisible('#vnBox'));
   await page.click('#shutter'); await page.waitForTimeout(1000);
   ok('拍完收回去', await page.isHidden('#vnBox'));
+  ok('沒有 pageerror', errors.length === 0, errors.slice(0, 3).join(' | '));
+  await ctx.close();
+}
+
+console.log('\n── 7d. 一按就放＝誤觸，不要留下紅字也不要打開備註欄 ──');
+{
+  /* 藍牙相機手把點在快門邊緣時會擦到麥克風鈕，產生一次「按下去馬上放開」
+     的點擊。那不是要說話：
+       - 備註欄不該因此打開（使用者沒有要寫備註）
+       - 也不該留「沒有辨識到內容，再試一次」那行紅字，看起來像壞了
+
+     180ms 是門檻。7c 那一節按住 250ms，是真的要說話，不受這條影響——
+     兩節一起跑才看得出門檻有沒有抓對。 */
+  const ctx = await browser.newContext({
+    viewport: { width: 390, height: 844 }, permissions: ['camera', 'microphone'],
+    isMobile: true, hasTouch: true });
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  page.on('dialog', d => d.accept());
+  await page.addInitScript(() => {
+    function FakeSR() {}
+    FakeSR.prototype.start = function () { if (this.onstart) this.onstart(); };
+    FakeSR.prototype.stop = function () { if (this.onend) this.onend(); };
+    FakeSR.prototype.abort = FakeSR.prototype.stop;
+    window.SpeechRecognition = FakeSR;
+    window.webkitSpeechRecognition = FakeSR;
+  });
+  await page.goto(URL, { waitUntil: 'domcontentloaded' });
+  await page.waitForTimeout(2200);
+  await page.waitForFunction(() => !document.getElementById('shutter').disabled, null, { timeout: 15000 });
+  await page.evaluate(() => window.__pv._setRotSkip(true));
+
+  ok('一開始收起來', await page.isHidden('#vnBox'));
+
+  // 一按就放：同一個 tick 內 down + up
+  await page.evaluate(() => {
+    const m = document.getElementById('vnMic');
+    const o = { pointerId: 1, bubbles: true, cancelable: true };
+    m.dispatchEvent(new PointerEvent('pointerdown', o));
+    m.dispatchEvent(new PointerEvent('pointerup', o));
+  });
+  await page.waitForTimeout(400);
+
+  ok('誤觸之後沒有在錄音', (await page.evaluate(() => window.__pv._recing)) === false,
+     String(await page.evaluate(() => window.__pv._recing)));
+  ok('誤觸不打開備註欄', await page.isHidden('#vnBox'));
+  ok('_vnUsed 沒有被設起來', (await page.evaluate(() => window.__pv._vnUsed)) === false,
+     String(await page.evaluate(() => window.__pv._vnUsed)));
+  const hint = (await page.textContent('#vnHint')).trim();
+  console.log('     誤觸後的提示：' + (hint || '(空的)'));
+  ok('誤觸不留紅字', hint === '', hint);
+
+  // 真的按住還是要能用——門檻不能把正常使用也擋掉
+  await page.dispatchEvent('#vnMic', 'pointerdown', { pointerId: 2, bubbles: true });
+  await page.waitForTimeout(300);
+  ok('按住 300ms 仍然會錄音', (await page.evaluate(() => window.__pv._recing)) === true,
+     String(await page.evaluate(() => window.__pv._recing)));
+  await page.dispatchEvent('#vnMic', 'pointerup', { pointerId: 2, bubbles: true });
+  await page.waitForTimeout(300);
+  ok('正常按住之後備註欄是開的', await page.isVisible('#vnBox'));
   ok('沒有 pageerror', errors.length === 0, errors.slice(0, 3).join(' | '));
   await ctx.close();
 }

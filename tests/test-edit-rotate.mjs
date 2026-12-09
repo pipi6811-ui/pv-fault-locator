@@ -498,16 +498,17 @@ console.log('\n── 10. 黃色條右上角多一顆小快門 ──');
      && box.y + box.height <= now.y + now.height + 1,
      JSON.stringify({ now: Math.round(now.y), shot: Math.round(box.y) }));
   /* 位置的依據是藍牙相機手把實體點的那個點，不是看起來順不順眼。
-     橫拍時那個點落在右欄由上往下數的第二格——所以拍照要在麥克風下面，
-     而且要涵蓋原本麥克風佔的那一帶（y 59–99）。 */
+     快門在上、按住說話在下，中間留一條不接受點擊的死區。
+     真正釘住手把座標的那條在下面「手把點」那一節。 */
   const mic = await page.locator('#vnMic').boundingBox();
-  console.log(`     麥克風 y ${Math.round(mic.y)}–${Math.round(mic.y + mic.height)}　`
-    + `拍照 y ${Math.round(box.y)}–${Math.round(box.y + box.height)}`);
-  ok('拍照在麥克風下面（手把點的是第二格）', box.y >= mic.y + mic.height - 1,
-     JSON.stringify({ micBottom: Math.round(mic.y + mic.height), shotTop: Math.round(box.y) }));
-  ok('涵蓋手把會點到的那一帶（y 59–99）',
-     box.y <= 59 && box.y + box.height >= 99,
-     JSON.stringify({ top: Math.round(box.y), bottom: Math.round(box.y + box.height) }));
+  console.log(`     拍照 y ${Math.round(box.y)}–${Math.round(box.y + box.height)}　`
+    + `麥克風 y ${Math.round(mic.y)}–${Math.round(mic.y + mic.height)}`);
+  ok('按住說話在拍照下面', mic.y >= box.y + box.height - 1,
+     JSON.stringify({ shotBottom: Math.round(box.y + box.height), micTop: Math.round(mic.y) }));
+  ok('兩顆之間留了死區（≥ 4px）', mic.y - (box.y + box.height) >= 4,
+     String(Math.round(mic.y - (box.y + box.height))));
+  ok('橫拍時快門長得夠高（≥ 60px）', box.height >= 60, String(Math.round(box.height)));
+  ok('橫拍時麥克風仍按得到（≥ 40px）', mic.height >= 40, String(Math.round(mic.height)));
   ok('黃色條沒有被撐高', Math.round(now.height) <= 150, String(Math.round(now.height)));
 
   /* 橫拍只剩小快門（大的讓位給維運選項），所以這裡只測小的；
@@ -526,6 +527,57 @@ console.log('\n── 10. 黃色條右上角多一顆小快門 ──');
   console.log('     相機中斷後：' + JSON.stringify(both));
   ok('相機中斷時兩顆一起停用', both.a === true && both.b === true, JSON.stringify(both));
   ok('沒有 pageerror', errors.length === 0, errors.slice(0, 3).join(' | '));
+  await ctx.close();
+}
+
+console.log('\n── 10b. 藍牙相機手把點得到快門 ──');
+{
+  /* 這一節是整個右欄版面的唯一依據，其他都是附帶的。
+
+     使用者用藍牙相機手把，它實體點的是螢幕上一個固定的點：原生相機
+     App 那顆翻轉鏡頭鍵的位置。在他那支 iPhone（2778×1284，DPR 3）量到
+     圓心是實體像素 (1109, 2605)，直拍 CSS (370, 868)；轉成橫拍是
+
+         x = 直拍 y        = 868
+         y = 428 - 直拍 x  = 58
+
+     所以橫拍 926×428 時，(868, 58) 必須命中快門，而且要留邊距——
+     接觸面有半徑，上緣貼著 58 的話 pointerdown 會落到隔壁去。
+     先前就是這樣：快門 52–99，使用者回報「會拍照，但也會按到按住說話」。
+
+     要改右欄的高度、順序或間距，先讓這一節過。 */
+  const GX = 868, GY = 58, PAD = 12;
+  const { ctx, page } = await open({ w: 926, h: 428, skipRot: true });
+  await page.click('.tab[data-p="pShoot"]'); await page.waitForTimeout(300);
+
+  const hit = await page.evaluate(([x, y]) => {
+    const e = document.elementFromPoint(x, y);
+    return e ? (e.id || e.className || e.tagName) : 'none';
+  }, [GX, GY]);
+  const sh = await page.locator('#shutter2').boundingBox();
+  const mic = await page.locator('#vnMic').boundingBox();
+  console.log(`     手把點 (${GX},${GY}) 命中 ${hit}　`
+    + `拍照 y ${Math.round(sh.y)}–${Math.round(sh.y + sh.height)}　`
+    + `麥克風 y ${Math.round(mic.y)}–${Math.round(mic.y + mic.height)}`);
+
+  ok('手把點命中快門', hit === 'shutter2', hit);
+  ok(`手把點離快門上緣 ≥ ${PAD}px`, GY - sh.y >= PAD, String(Math.round(GY - sh.y)));
+  ok(`手把點離快門下緣 ≥ ${PAD}px`, (sh.y + sh.height) - GY >= PAD,
+     String(Math.round((sh.y + sh.height) - GY)));
+  ok('手把點在快門的水平範圍內', GX >= sh.x && GX <= sh.x + sh.width,
+     JSON.stringify({ x: GX, shot: [Math.round(sh.x), Math.round(sh.x + sh.width)] }));
+
+  /* 接觸面有半徑，所以不是一個點，是一小段。整段都要落在快門上。 */
+  for (const dy of [-PAD, 0, PAD]) {
+    const h = await page.evaluate(([x, y]) => {
+      const e = document.elementFromPoint(x, y);
+      return e ? (e.id || '') : '';
+    }, [GX, GY + dy]);
+    ok(`y=${GY + dy} 仍命中快門`, h === 'shutter2', h || 'none');
+  }
+  /* 麥克風絕對不能出現在手把那一帶，不然就回到「兩顆一起觸發」。 */
+  ok('麥克風離手把點夠遠', mic.y > GY + PAD,
+     JSON.stringify({ micTop: Math.round(mic.y), grip: GY }));
   await ctx.close();
 }
 
