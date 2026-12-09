@@ -1508,6 +1508,17 @@ function stopCam(){
 /* 離開 App（切到別的 App、鎖螢幕、來電）時系統會把相機串流收走，回到前景
    不會自己復原。沒有這段的話，回來就是畫面凍住、快門按不動。 */
 function wakeCam(){
+  /* 已經在啟動了就什麼都別做。
+
+     pageshow 在「首次載入」也會觸發，所以它會在初始化那次 startCam() 還在
+     等 getUserMedia 的時候再要求一次。那一次被 camBusy 擋下來只是記成
+     camAgain，等第一次結束又整個重啟一遍——相機每次開啟都是「開→關→再開」。
+     iOS 上這個循環正是 AbortError／NotReadableError 的常見來源，重試次數
+     用完 camReady 就停在 false，快門永遠是停用的，按了沒反應。
+
+     camAgain 本來是給「啟動中途換鏡頭」用的，那些路徑直接呼叫 startCam()，
+     不經過這裡，所以擋在這裡不會影響它們。 */
+  if(camBusy) return;
   if(document.visibilityState==="visible"&&!camReady) startCam();
 }
 /* 全螢幕遮罩收掉之後，確認相機還在動。
@@ -5400,7 +5411,7 @@ Array.prototype.forEach.call(document.querySelectorAll(".tab"),function(t){
 });
 
 /* ═══════════ 離線快取 ═══════════ */
-var APP_VERSION="2026-12-09a";
+var APP_VERSION="2026-12-09b";
 $("ver").textContent="版本 "+APP_VERSION;
 
 function initSW(){
@@ -5638,8 +5649,14 @@ fillForms();
 renderNow(); renderItemBtns();
 initVoiceNote();
 renderTorch();   // 還沒拿到相機，先把「不支援」的說明寫上；startCam 之後會再更新
-// 開啟時就停在拍照頁，所以 body 的 shoot-on 要先掛上（橫拍的分頁列靠它排到下面）
-onTabShoot();
+/* 開啟時就停在拍照頁，所以 body 的 shoot-on 要先掛上（橫拍的分頁列靠它排到下面）。
+
+   這裡只掛 class，不能呼叫 onTabShoot()：它裡面會 camResume()，而此刻
+   還沒有串流，camResume 會走 stopCam()+wakeCam() 把相機先啟動一次，
+   底下的 startCam() 就變成第二次——兩個 getUserMedia 重疊在 iOS 上很容易
+   丟 AbortError，重試次數用完快門就停在停用狀態，按了沒反應。 */
+document.body.classList.add("shoot-on");
+renderRotGate(); tryLockLandscape();
 refreshPhotos();
 Promise.all([loadGrids(),loadDiagramCache()]).then(renderDgmState);
 initPersist();

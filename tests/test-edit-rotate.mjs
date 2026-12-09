@@ -704,6 +704,55 @@ console.log('\n── 15. 區域改短了，框不能縮到露出舊字 ──')
   await ctx.close();
 }
 
+console.log('\n── 16. 開啟時只啟動相機一次（快門不能卡住） ──');
+{
+  /* 2026-12-09 的回報：拍照按鈕卡住，按了沒反應。
+
+     原因是初始化時多呼叫了一次 onTabShoot()，它裡面會 camResume()；
+     那時候還沒有串流，camResume 會走 stopCam()+wakeCam() 先啟動相機一次，
+     底下的 startCam() 就變成第二次。兩個 getUserMedia 重疊在 iOS 上很容易
+     丟 AbortError，重試次數用完 camReady 就停在 false——快門永遠是停用的。
+
+     所以這裡數的是「開啟到相機就緒之間，getUserMedia 被呼叫幾次」。 */
+  const ctx = await browser.newContext({
+    viewport: { width: 900, height: 430 }, permissions: ['camera', 'microphone'],
+    isMobile: true, hasTouch: true });
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  page.on('dialog', d => d.accept());
+  await page.addInitScript(() => {
+    window.__gum = 0;
+    const real = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+    navigator.mediaDevices.getUserMedia = function (c) { window.__gum++; return real(c); };
+  });
+  await page.goto(URL, { waitUntil: 'domcontentloaded' });
+  await page.waitForTimeout(2600);
+  await page.waitForFunction(() => !document.getElementById('shutter2').disabled,
+    null, { timeout: 15000 });
+
+  const n = await page.evaluate(() => window.__gum);
+  console.log('     getUserMedia 被呼叫 ' + n + ' 次');
+  ok('開啟時只啟動相機一次', n === 1, String(n));
+  ok('快門是可以按的', !(await page.isDisabled('#shutter2')));
+  ok('body 有掛 shoot-on（橫拍分頁列靠它排到下面）',
+     await page.evaluate(() => document.body.classList.contains('shoot-on')));
+
+  // 連拍幾張，確認不會卡住
+  for (let i = 1; i <= 3; i++) {
+    await page.click('#shutter2');
+    await page.waitForTimeout(900);
+    const stuck = await page.isDisabled('#shutter2');
+    ok(`第 ${i} 張拍完快門沒卡住`, !stuck);
+  }
+  ok('三張都存進去了', (await page.evaluate(() => window.__pv.photos.length)) === 3,
+     String(await page.evaluate(() => window.__pv.photos.length)));
+  ok('相機沒有被重啟（還是 1 次）', (await page.evaluate(() => window.__gum)) === 1,
+     String(await page.evaluate(() => window.__gum)));
+  ok('沒有 pageerror', errors.length === 0, errors.slice(0, 3).join(' | '));
+  await ctx.close();
+}
+
 console.log('\n════════════════════════');
 console.log(`  通過 ${pass} / 失敗 ${fail}`);
 console.log('════════════════════════');
