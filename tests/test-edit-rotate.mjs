@@ -497,12 +497,13 @@ console.log('\n── 10. 黃色條右上角多一顆小快門 ──');
   ok('在黃色條範圍內', box.y >= now.y - 1
      && box.y + box.height <= now.y + now.height + 1,
      JSON.stringify({ now: Math.round(now.y), shot: Math.round(box.y) }));
-  /* 橫拍時黃色條貼齊畫面最上緣，所以這顆要離頂端夠遠——貼太近會落在
-     iPhone 下拉控制中心的手勢區，想拍照卻把控制中心拉下來。 */
+  /* 2026-12-09：曾經釘過「離畫面頂端至少 18px」（避開 iPhone 下拉控制中心
+     的手勢區），使用者試過之後要求改回原位，所以那條拿掉了。
+     這裡只確認它貼齊黃色條的內距、沒有多出來的偏移。 */
   console.log(`     距離畫面頂端 ${Math.round(box.y)}px`);
-  ok('離畫面頂端至少 18px', box.y >= 18, String(Math.round(box.y)));
-  ok('黃色條沒有因此被撐高（右欄本來就有空隙）',
-     Math.round(now.height) <= 150, String(Math.round(now.height)));
+  ok('沒有額外往下偏移（貼齊黃色條內距）', box.y - now.y <= 10,
+     JSON.stringify({ now: Math.round(now.y), shot: Math.round(box.y) }));
+  ok('黃色條沒有被撐高', Math.round(now.height) <= 150, String(Math.round(now.height)));
 
   /* 橫拍只剩小快門（大的讓位給維運選項），所以這裡只測小的；
      大快門在直拍還在，由第 13 節顧。 */
