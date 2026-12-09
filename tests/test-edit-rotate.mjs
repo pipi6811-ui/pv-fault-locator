@@ -19,6 +19,12 @@ const browser = await chromium.launch({
   executablePath: process.env.CHROME_BIN || '/opt/pw-browsers/chromium-1243/chrome-linux64/chrome',
   args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--no-sandbox'] });
 
+/* 按當下看得見的那顆快門。橫拍從 2026-12-09 起不顯示底下那顆大的
+   （空間讓給維運選項），只剩黃色條右上角那顆。 */
+async function tapShutter(page) {
+  if (await page.isVisible('#shutter')) await page.click('#shutter');
+  else await page.click('#shutter2');
+}
 const roc = (d) => { const p = n => String(n).padStart(2, '0');
   return String(d.getFullYear() - 1911).padStart(3, '0')
        + p(d.getMonth() + 1) + p(d.getDate()); };
@@ -63,7 +69,7 @@ async function shootOne(page, area, work, item) {
     if (it) window.__pv.setCur(it);
   }, [area, work, item || null]);
   await page.click('.tab[data-p="pShoot"]'); await page.waitForTimeout(250);
-  await page.click('#shutter'); await page.waitForTimeout(900);
+  await tapShutter(page); await page.waitForTimeout(900);
 }
 
 /* 量浮水印白框的上緣與右緣。框是不透明白底，底圖是深綠的假相機畫面，
@@ -389,7 +395,7 @@ console.log('\n── 7. 橫式就放行；其他分頁不擋 ──');
   const { ctx, page } = await open({ w: 900, h: 430 });
   ok('橫式不擋', await page.evaluate(() => window.__pv._rotBlocked()) === false);
   ok('遮罩收起來', await page.isHidden('#rotGate'));
-  await page.click('#shutter'); await page.waitForTimeout(900);
+  await tapShutter(page); await page.waitForTimeout(900);
   ok('橫式拍得成', (await page.evaluate(() => window.__pv.photos.length)) === 1);
   await ctx.close();
 }
@@ -428,7 +434,7 @@ console.log('\n── 8. 手機開了方向鎖定時要有出口 ──');
   ok('按了之後放行', await page.isHidden('#rotGate'));
   ok('_rotBlocked 也跟著放行',
      await page.evaluate(() => window.__pv._rotBlocked()) === false);
-  await page.click('#shutter'); await page.waitForTimeout(900);
+  await tapShutter(page); await page.waitForTimeout(900);
   ok('直式也拍得成了', (await page.evaluate(() => window.__pv.photos.length)) === 1);
 
   // 只記在記憶體：重開又回到預設要橫式，免得按過一次就永遠不提醒
@@ -477,7 +483,8 @@ console.log('\n── 10. 黃色條右上角多一顆小快門 ──');
   const { ctx, page, errors } = await open({ w: 900, h: 430 });
   ok('小快門在黃色條右欄', await page.evaluate(() =>
      !!document.querySelector('.now .now-side #shutter2')));
-  ok('大快門還在（沒有被取代）', await page.isVisible('#shutter'));
+  // 橫拍不顯示大快門（空間讓給維運選項）；直拍還在，由第 13 節顧
+  ok('橫拍不顯示大快門', await page.isHidden('#shutter'));
 
   const box = await page.locator('#shutter2').boundingBox();
   const now = await page.locator('.now').boundingBox();
@@ -497,13 +504,12 @@ console.log('\n── 10. 黃色條右上角多一顆小快門 ──');
   ok('黃色條沒有因此被撐高（右欄本來就有空隙）',
      Math.round(now.height) <= 150, String(Math.round(now.height)));
 
-  // 兩顆都能拍
+  /* 橫拍只剩小快門（大的讓位給維運選項），所以這裡只測小的；
+     大快門在直拍還在，由第 13 節顧。 */
   await page.click('#shutter2'); await page.waitForTimeout(900);
   ok('小快門拍得成', (await page.evaluate(() => window.__pv.photos.length)) === 1,
      String(await page.evaluate(() => window.__pv.photos.length)));
-  await page.click('#shutter'); await page.waitForTimeout(900);
-  ok('大快門也拍得成', (await page.evaluate(() => window.__pv.photos.length)) === 2,
-     String(await page.evaluate(() => window.__pv.photos.length)));
+  ok('橫拍時大快門是收起來的', await page.isHidden('#shutter'));
 
   // 停用狀態要一起走
   const both = await page.evaluate(() => {
