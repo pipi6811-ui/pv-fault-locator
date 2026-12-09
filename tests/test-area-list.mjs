@@ -28,13 +28,19 @@ async function open() {
   await page.waitForFunction(() => !document.getElementById('shutter').disabled, null, { timeout: 15000 });
   return { ctx, page, errors };
 }
+/* 按當下看得見的那顆快門。橫拍從 2026-12-09 起不顯示底下那顆大的
+   （空間讓給維運選項），只剩黃色條右上角那顆。 */
+async function tapShutter(page) {
+  if (await page.isVisible('#shutter')) await page.click('#shutter');
+  else await page.click('#shutter2');
+}
 const opts = (page) => page.evaluate(() =>
   [...document.querySelectorAll('#areaList option')].map(o => o.value));
 
 async function shootAt(page, area) {
   await page.evaluate((a) => { window.__pv.set.area = a; window.__pv._fill(); }, area);
   await page.click('.tab[data-p="pShoot"]'); await page.waitForTimeout(250);
-  await page.click('#shutter'); await page.waitForTimeout(900);
+  await tapShutter(page); await page.waitForTimeout(900);
 }
 
 console.log('\n── 1. 欄位還是能自由輸入（新案場打得進去） ──');

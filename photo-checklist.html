@@ -427,8 +427,12 @@
       /* 右欄由上到下：項目資訊、項目按鈕（會縮）、備註、快門。
          每一個直接子元素都必須在這裡有位置——沒有 grid-area 的會被
          自動塞進額外的隱式列，把整個版面撐出螢幕外。 */
-      grid-template-rows:auto minmax(0,1fr) auto auto;
-      grid-template-areas:"cam now" "cam items" "cam vn" "cam shutter";
+      /* 右欄由上到下：項目資訊、維運選項（會長、可捲）、備註。
+         底下那顆大快門在橫拍不出現——黃色條右上角已經有一顆，空間讓給
+         維運選項，原本那排按鈕會被切掉一半。
+         備註平常是收起來的（見 renderVnState），所以它那一列多半是 0 高。 */
+      grid-template-rows:auto minmax(0,1fr) auto;
+      grid-template-areas:"cam now" "cam items" "cam vn";
       gap:7px;
       height:calc(100vh - 52px);
       height:calc(100dvh - 52px);
@@ -446,7 +450,9 @@
     #pShoot > .now .now-ai input{width:19px;height:19px;}
     #pShoot > .now .now-mic{min-height:40px;font-size:13px;padding:0 10px;}
     #pShoot > .now .now-shot{min-height:40px;font-size:14px;}
-    #pShoot > .shutter{grid-area:shutter;margin:0;padding:18px 10px;font-size:18px;}
+    /* 橫拍不顯示底下那顆大快門：黃色條右上角已經有一顆，這裡的空間
+       讓給維運選項（原本那排按鈕只露得出兩列半）。 */
+    #pShoot > .shutter{display:none;}
     /* 橫拍高度很吃緊，備註整塊壓扁，說明文字收起來（直拍時才顯示） */
     #pShoot > .vn{grid-area:vn;margin:0;padding:6px;}
     #pShoot > .vn .vn-row{gap:5px;}
@@ -2569,10 +2575,25 @@ var SR=window.SpeechRecognition||window.webkitSpeechRecognition;
 var srec=null, recing=false, recGot="", recErr="";
 
 function noteText(){ return ($("vnText").value||"").trim(); }
+/* 備註欄平常收起來，佔的空間讓給維運選項。
+   按過「按住說話」之後才打開，直到備註清掉或拍完才收回去。
+
+   用「按過沒有」而不是「現在有沒有字」當條件，是因為按了卻沒辨識到東西
+   才最需要那個欄位——「沒聽到聲音，再按住說一次」那行提示就寫在裡面，
+   欄位縮回去的話連錯誤訊息都看不到。
+
+   另外兩種情況也要開著：
+     - 正在錄音：要看得到即時辨識的結果
+     - 瀏覽器不支援語音：麥克風鈕是停用的，打字是唯一的路，不能也藏起來 */
+var vnUsed=false;
+function vnOpen(){ return recing||vnUsed||!!noteText()||!SR; }
 function renderVnState(){
   var has=!!noteText();
   $("vnBox").classList.toggle("on",has||recing);
-  $("vnClear").disabled=!has&&!recing;
+  $("vnBox").classList.toggle("hidden",!vnOpen());
+  /* 欄位開著的時候 ✕ 就要能按。辨識失敗那種情況沒有字，但欄位是開的，
+     ✕ 停用的話就沒辦法把它收回去，只能等拍完。 */
+  $("vnClear").disabled=!has&&!recing&&!vnUsed;
 }
 function vnAppend(text){
   text=String(text||"").trim();
@@ -2638,7 +2659,7 @@ function vnStart(){
     // 同一個 instance 連按兩次會丟 InvalidStateError，重建一個就好
     recing=false; vnHint("再按一次。","bad"); return;
   }
-  recing=true;
+  recing=true; vnUsed=true;
   $("vnMic").classList.add("rec");
   $("vnMic").textContent="● 正在聽…";
   vnHint("");
@@ -2648,7 +2669,7 @@ function initVoiceNote(){
   var mic=$("vnMic");
   $("vnText").addEventListener("input",renderVnState);
   $("vnClear").addEventListener("click",function(){
-    vnStop(); $("vnText").value=""; vnHint(""); renderVnState();
+    vnStop(); $("vnText").value=""; vnUsed=false; vnHint(""); renderVnState();
   });
   if(!SR){
     mic.disabled=true;
@@ -2678,7 +2699,10 @@ function initVoiceNote(){
    留著的話下一張不需要備註的照片會被蓋上同一行字，而且那種錯沒人會發現。
    要連著好幾張都寫同一句，重說一次的成本遠低於事後發現蓋錯。 */
 function vnClearAfterShot(){
-  if(!noteText()) return;
+  // 按過麥克風但沒打出字也要收回去，不然欄位會一直開著
+  var had=!!noteText();
+  vnUsed=false;
+  if(!had){ renderVnState(); return; }
   $("vnText").value="";
   vnHint("備註已用在剛拍的那張，已清掉。");
   renderVnState();
@@ -5376,7 +5400,7 @@ Array.prototype.forEach.call(document.querySelectorAll(".tab"),function(t){
 });
 
 /* ═══════════ 離線快取 ═══════════ */
-var APP_VERSION="2026-12-08f";
+var APP_VERSION="2026-12-09a";
 $("ver").textContent="版本 "+APP_VERSION;
 
 function initSW(){
@@ -5637,6 +5661,7 @@ window.__pv={
   _setNasUrl:function(u){ NAS_URL=u; },
   get nasUrl(){ return NAS_URL; }, get nasPath(){ return nasPath(); },
   _nasPathFor:nasPathFor, _destOf:destOf,
+  _vnOpen:vnOpen, get _vnUsed(){ return vnUsed; },
   _knownAreas:knownAreas, _rememberArea:rememberArea, _pruneAreas:pruneAreas,
   _areaInUse:areaInUse,
   _knownWorks:knownWorks, _rememberWork:rememberWork, _pruneWorks:pruneWorks,

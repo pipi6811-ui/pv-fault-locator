@@ -102,8 +102,12 @@ console.log('\n── 1. 備註欄在拍照頁，預設是空的 ──');
   ok('提示沒有把標籤當字面印出來', hint.text.indexOf('<b>') < 0, hint.text.slice(0, 70));
   ok('提示的重點真的是粗體', /<b>/.test(hint.html), hint.html.slice(0, 70));
 
-  ok('看得到備註輸入欄', await page.isVisible('#vnText'));
-  ok('備註預設是空的', (await page.inputValue('#vnText')) === '');
+  /* 2026-12-09 起備註欄平常是收起來的，空間讓給維運選項。
+     按過「按住說話」之後才打開，直到備註清掉或拍完才收回去。 */
+  ok('備註欄平常收起來', await page.isHidden('#vnBox'));
+  ok('_vnOpen() 是 false', (await page.evaluate(() => window.__pv._vnOpen())) === false);
+  ok('還沒按過麥克風', (await page.evaluate(() => window.__pv._vnUsed)) === false);
+  ok('備註預設是空的', (await page.evaluate(() => window.__pv._note())) === '');
   ok('清除鈕一開始是停用的', await page.isDisabled('#vnClear'));
   ok('沒有 pageerror', errors.length === 0, errors.slice(0, 3).join(' | '));
   await ctx.close();
@@ -119,6 +123,7 @@ console.log('\n── 2. 辨識出來的字會接進備註欄 ──');
   ok('_note() 讀得到', (await page.evaluate(() => window.__pv._note())) === '第3串匯流箱溫度偏高');
   ok('外框變成作用中', await page.evaluate(() =>
      document.getElementById('vnBox').classList.contains('on')));
+  ok('有字之後備註欄就打開了', await page.isVisible('#vnBox'));
   ok('清除鈕可以按了', !(await page.isDisabled('#vnClear')));
 
   // 再說一段要接在後面，不是把前面蓋掉
@@ -129,6 +134,7 @@ console.log('\n── 2. 辨識出來的字會接進備註欄 ──');
   ok('第二段接在後面', /第3串匯流箱溫度偏高/.test(v) && /已回報/.test(v), v);
 
   // 可以直接改（語音對這類專業詞不會準，能改才可用）
+  // 欄位是開著的（上面已經有字），可以直接改
   await page.fill('#vnText', '第3串匯流箱溫度偏高，已回報');
   await page.waitForTimeout(150);
   ok('可以手動改掉', (await page.evaluate(() => window.__pv._note())) === '第3串匯流箱溫度偏高，已回報');
@@ -137,6 +143,7 @@ console.log('\n── 2. 辨識出來的字會接進備註欄 ──');
   ok('清除鈕清得掉', (await page.evaluate(() => window.__pv._note())) === '');
   ok('清掉後外框回到一般狀態', await page.evaluate(() =>
      !document.getElementById('vnBox').classList.contains('on')));
+  ok('清掉後又收起來', await page.isHidden('#vnBox'));
   await ctx.close();
 }
 
@@ -262,6 +269,10 @@ console.log('\n── 6. 不支援語音辨識的瀏覽器要說清楚，不要�
 
   ok('程式知道不支援', (await page.evaluate(() => window.__pv._hasSR)) === false);
   ok('麥克風按鈕停用', await page.isDisabled('#vnMic'));
+  /* 不支援語音時備註欄要一直開著：麥克風鈕是停用的，打字是唯一的路，
+     跟著藏起來的話這支手機就完全沒辦法加備註。 */
+  ok('不支援語音時備註欄一直開著', await page.isVisible('#vnBox'));
+  ok('_vnOpen() 是 true', (await page.evaluate(() => window.__pv._vnOpen())) === true);
   const hint = await page.textContent('#vnHint');
   console.log('     ' + hint.trim());
   ok('說明有提到不支援', /不支援/.test(hint), hint);
@@ -283,7 +294,8 @@ console.log('\n── 7. 換頁要放掉麥克風 ──');
   await page.click('.tab[data-p="pSet"]'); await page.waitForTimeout(300);
   ok('換到設定頁後也不在錄音', (await page.evaluate(() => window.__pv._recing)) === false);
   await page.click('.tab[data-p="pShoot"]'); await page.waitForTimeout(300);
-  ok('回到拍照頁備註欄還在', await page.isVisible('#vnText'));
+  ok('回到拍照頁備註欄仍是收起來的（沒有字也沒在錄音）',
+     await page.isHidden('#vnBox'));
 
   await ctx.close();
 }
@@ -334,6 +346,66 @@ console.log('\n── 7b. 沒有閃光燈的手機，換頁一樣要放掉麥克
   await page.click('.tab[data-p="pSet"]'); await page.waitForTimeout(400);
   ok('換頁之後麥克風放掉了', (await page.evaluate(() => window.__pv._recing)) === false,
      String(await page.evaluate(() => window.__pv._recing)));
+  ok('沒有 pageerror', errors.length === 0, errors.slice(0, 3).join(' | '));
+  await ctx.close();
+}
+
+console.log('\n── 7c. 按過「按住說話」就打開備註欄，沒辨識到也要留著 ──');
+{
+  /* 按了卻沒辨識到東西才最需要那個欄位——「沒聽到聲音，再按住說一次」
+     那行提示就寫在裡面。用「現在有沒有字」當條件的話，這種時候欄位會
+     縮回去，連錯誤訊息都看不到。 */
+  const ctx = await browser.newContext({
+    viewport: { width: 390, height: 844 }, permissions: ['camera', 'microphone'],
+    isMobile: true, hasTouch: true });
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  page.on('dialog', d => d.accept());
+  // 假的語音介面：按得起來，但什麼都沒辨識到
+  await page.addInitScript(() => {
+    function FakeSR() {}
+    FakeSR.prototype.start = function () { if (this.onstart) this.onstart(); };
+    FakeSR.prototype.stop = function () { if (this.onend) this.onend(); };
+    FakeSR.prototype.abort = FakeSR.prototype.stop;
+    window.SpeechRecognition = FakeSR;
+    window.webkitSpeechRecognition = FakeSR;
+  });
+  await page.goto(URL, { waitUntil: 'domcontentloaded' });
+  await page.waitForTimeout(2200);
+  await page.waitForFunction(() => !document.getElementById('shutter').disabled, null, { timeout: 15000 });
+  await page.evaluate(() => window.__pv._setRotSkip(true));
+
+  ok('一開始收起來', await page.isHidden('#vnBox'));
+
+  await page.dispatchEvent('#vnMic', 'pointerdown', { pointerId: 1, bubbles: true });
+  await page.waitForTimeout(250);
+  ok('按住時打開', await page.isVisible('#vnBox'));
+
+  await page.dispatchEvent('#vnMic', 'pointerup', { pointerId: 1, bubbles: true });
+  await page.waitForTimeout(400);
+  ok('放開後沒辨識到東西', (await page.evaluate(() => window.__pv._note())) === '');
+  ok('欄位還是開著的（不然看不到錯誤訊息）', await page.isVisible('#vnBox'));
+  const h = await page.textContent('#vnHint');
+  console.log('     ' + h.trim());
+  ok('看得到「再試一次」之類的提示', h.trim().length > 0, h);
+
+  /* 清掉就收回去。✕ 這時候要是能按的——沒有字但欄位開著，
+     停用的話就沒辦法把它收回去，只能等拍完。 */
+  ok('沒有字時 ✕ 仍然可以按（不然收不回去）',
+     !(await page.isDisabled('#vnClear')));
+  await page.click('#vnClear'); await page.waitForTimeout(300);
+  ok('按了清除就收回去', await page.isHidden('#vnBox'));
+  ok('_vnUsed 歸零', (await page.evaluate(() => window.__pv._vnUsed)) === false);
+
+  // 拍完也要收回去（就算當時沒打出字）
+  await page.dispatchEvent('#vnMic', 'pointerdown', { pointerId: 1, bubbles: true });
+  await page.waitForTimeout(200);
+  await page.dispatchEvent('#vnMic', 'pointerup', { pointerId: 1, bubbles: true });
+  await page.waitForTimeout(300);
+  ok('再按一次又打開', await page.isVisible('#vnBox'));
+  await page.click('#shutter'); await page.waitForTimeout(1000);
+  ok('拍完收回去', await page.isHidden('#vnBox'));
   ok('沒有 pageerror', errors.length === 0, errors.slice(0, 3).join(' | '));
   await ctx.close();
 }
@@ -497,21 +569,43 @@ console.log('\n── 12. 橫拍版面：所有東西都要收在一個畫面裡
      JSON.stringify(auto.map(a => a.id || a.tag)));
 
   const byId = (id) => L.info.find(i => i.id === id);
-  const cam = byId('camBox'), vn = byId('vnBox'), sh = byId('shutter');
+  const cam = byId('camBox');
   ok('取景框在左半邊', cam && cam.left < 20 && cam.right <= 900, JSON.stringify(cam));
-  ok('備註框在右欄（不在取景框底下）', vn && cam && vn.left >= cam.right - 1,
-     JSON.stringify({ vn: vn && vn.left, camRight: cam && cam.right }));
-  ok('快門在備註下面，沒有疊到', sh && vn && sh.top >= vn.bottom - 1,
-     JSON.stringify({ vnBottom: vn && vn.bottom, shTop: sh && sh.top }));
-  ok('快門收在視窗內', sh && sh.bottom <= L.vh + 1,
-     JSON.stringify({ shBottom: sh && sh.bottom, vh: L.vh }));
+  /* 2026-12-09 起橫拍不顯示底下那顆大快門：黃色條右上角已經有一顆，
+     這裡的空間讓給維運選項。 */
+  ok('橫拍不顯示大快門', await page.isHidden('#shutter'));
+  ok('小快門還在（橫拍時唯一的那顆）', await page.isVisible('#shutter2'));
+  // 備註欄平常收起來，所以它那一列是 0 高
+  ok('備註欄平常收起來', await page.isHidden('#vnBox'));
   ok('整頁不需要捲動', L.docH <= L.vh + 2, `docH=${L.docH} vh=${L.vh}`);
 
-  // 項目按鈕區不能被切到看不見
+  /* 讓出來的空間要真的進到維運選項。原本大快門佔掉一塊，那排按鈕只
+     露得出兩列半；現在應該撐到黃色條底下一路到畫面底。 */
   const sec = L.info.find(i => i.tag === 'section');
+  const now = L.info.find(i => i.id === null && i.area === 'now')
+           || L.info.filter(i => i.area === 'now')[0];
+  console.log(`     維運選項 y ${sec.top}–${sec.bottom}（高 ${sec.bottom - sec.top}）`);
   ok('項目區還有高度（沒有被壓成 0）', sec && (sec.bottom - sec.top) > 40,
      JSON.stringify(sec));
   ok('項目區沒有超出視窗', sec && sec.bottom <= L.vh + 1, JSON.stringify(sec));
+  ok('項目區吃到原本大快門的空間（高度 > 視窗的一半）',
+     (sec.bottom - sec.top) > L.vh * 0.5,
+     JSON.stringify({ h: sec.bottom - sec.top, vh: L.vh }));
+
+  // 備註欄打開時要落在右欄、在維運選項下面
+  await page.evaluate(() => window.__pv._vnAppend('測試備註'));
+  await page.waitForTimeout(300);
+  const vnBox = await page.locator('#vnBox').boundingBox();
+  console.log(`     備註欄打開後 x ${Math.round(vnBox.x)} y ${Math.round(vnBox.y)}`);
+  ok('打開後在右欄', vnBox.x >= cam.right - 1,
+     JSON.stringify({ vn: Math.round(vnBox.x), camRight: cam.right }));
+  ok('打開後在維運選項下面', vnBox.y >= sec.top,
+     JSON.stringify({ vn: Math.round(vnBox.y), secTop: sec.top }));
+  ok('打開後整頁還是不需要捲動', await page.evaluate(() =>
+     document.documentElement.scrollHeight <= window.innerHeight + 2),
+     await page.evaluate(() => document.documentElement.scrollHeight + '/' + window.innerHeight));
+  await page.evaluate(() => { document.getElementById('vnClear').click(); });
+  await page.waitForTimeout(250);
 
   // 備註在橫拍要壓扁，但還能按
   const mic = await page.locator('#vnMic').boundingBox();
@@ -542,9 +636,20 @@ console.log('\n── 13. 直拍版面沒有被橫拍的修改弄壞 ──');
   });
   console.log('     ' + JSON.stringify(P));
   ok('直拍不是 grid（維持原本的直排）', P.display !== 'grid', P.display);
-  ok('順序是 取景 → 快門 → 備註', P.cam.bottom <= P.sh.top && P.sh.bottom <= P.vn.top,
-     JSON.stringify(P));
-  ok('直拍時說明文字看得到', await page.isVisible('#vnHint'));
+  // 直拍保留大快門：那裡空間夠，而且直拍本來就是備用的模式
+  ok('直拍時大快門還在', await page.isVisible('#shutter'));
+  ok('順序是 取景 → 快門', P.cam.bottom <= P.sh.top, JSON.stringify(P));
+  // 備註欄打開之後要排在快門後面
+  await page.evaluate(() => window.__pv._vnAppend('測試備註'));
+  await page.waitForTimeout(300);
+  const vnP = await page.locator('#vnBox').boundingBox();
+  ok('備註欄打開後排在快門下面', vnP.y >= P.sh.bottom - 1,
+     JSON.stringify({ shBottom: P.sh.bottom, vn: Math.round(vnP.y) }));
+  await page.evaluate(() => { document.getElementById('vnClear').click(); });
+  await page.waitForTimeout(250);
+  /* 說明文字在備註欄裡面，備註欄收起來它就跟著不見。
+     麥克風鈕上面就寫著「按住說話」，不靠這行字也看得懂。 */
+  ok('備註欄收起來時說明文字也跟著收', await page.isHidden('#vnHint'));
   ok('直拍時版本號看得到', await page.isVisible('#ver'));
   await ctx.close();
 }
