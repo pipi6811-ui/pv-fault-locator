@@ -298,6 +298,167 @@ console.log('\n── 8. 設定頁的路徑預覽 ──');
   await ctx.close();
 }
 
+console.log('\n── 9. 標成已上傳不可以重寫照片記錄 ──');
+{
+  /* 根因修補。
+
+     WebKit Bug 240216：blob 存進 IndexedDB、頁面重載、再用同一個 key 存回去
+     之後，size 看起來正常但讀不出內容。使用者 2026-12-09 就踩到——改照片時
+     跳 An error occured reading the Blob argument to createImageBitmap。
+     https://bugs.webkit.org/show_bug.cgi?id=240216
+
+     觸發點就是上傳成功後的 `p.uploaded=true; dbPut(p)`：只是要記一個布林值，
+     卻把整筆（含幾 MB 的照片 blob）用同一個 key 重寫一次。
+
+     所以把 uploaded 搬去另一個 store。這一節直接數「photos 這個 store 被
+     put 了幾次」——這才是真正要守的不變量。看 p.uploaded 有沒有變成 true
+     是不夠的：那兩種寫法都會過。 */
+  const { ctx, page, errors } = await open();
+  await page.addInitScript(() => {
+    /* 攔 IDBObjectStore.prototype.put，分別數 photos 和其他 store。
+       要在 addInitScript 裡攔，App 的程式碼才會用到被包過的版本。 */
+    window.__puts = { photos: 0, other: 0 };
+    const orig = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function () {
+      if (this.name === 'photos') window.__puts.photos++;
+      else window.__puts.other++;
+      return orig.apply(this, arguments);
+    };
+  });
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.waitForTimeout(2200);
+  await page.waitForFunction(() => !document.getElementById('shutter').disabled, null, { timeout: 15000 });
+  await page.evaluate(() => window.__pv._setRotSkip(true));
+  await page.evaluate(() => window.__pv._setNasUrl('/fake-nas.php'));
+
+  await shootAt(page, '甲案場', '例行維護保養', '模組');
+  const id = await page.evaluate(() => window.__pv.photos[0].id);
+  const base = await page.evaluate(() => ({ ...window.__puts }));
+
+  await page.evaluate((i) => window.__pv._markUploaded(i), id);
+  await page.waitForTimeout(600);
+
+  const after = await page.evaluate(() => ({ ...window.__puts }));
+  console.log(`     標記前 ${JSON.stringify(base)}　標記後 ${JSON.stringify(after)}`);
+
+  ok('標成已上傳沒有重寫 photos（這是根因）',
+     after.photos === base.photos,
+     JSON.stringify({ before: base.photos, after: after.photos }));
+  ok('旗標寫到別的 store 去了', after.other > base.other,
+     JSON.stringify({ before: base.other, after: after.other }));
+  ok('畫面上仍然看得出已上傳',
+     (await page.evaluate(() => window.__pv.photos[0].uploaded)) === true);
+
+  /* 重載之後還要記得——旗標如果只活在記憶體，關掉 App 就全忘了，
+     等於每張照片都會被重傳一次。 */
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.waitForTimeout(2200);
+  await page.waitForFunction(() => !document.getElementById('shutter').disabled, null, { timeout: 15000 });
+  /* reload 會把直式遮罩叫回來，不按掉的話後面每個 click 都會被它吃掉。
+     open() 裡按過一次，但那是上一個頁面生命週期的事。 */
+  await page.evaluate(() => window.__pv._setRotSkip(true));
+  await page.evaluate(() => window.__pv._setNasUrl('/fake-nas.php'));
+  ok('重載之後還記得已上傳',
+     (await page.evaluate(() => window.__pv.photos[0].uploaded)) === true,
+     String(await page.evaluate(() => window.__pv.photos[0].uploaded)));
+
+  /* 照片真的改了（重蓋浮水印）就必須寫 photos——那是內容變了，不是旗標。
+     這一條是防止修過頭：把 dbPut 整個拔掉也會讓上面那幾條過。
+
+     已上傳的照片不給改（renderGrid 只對沒上傳的放 ✎），所以另外拍一張來驗。 */
+  await shootAt(page, '甲案場', '例行維護保養', '模組');
+  const b2 = await page.evaluate(() => ({ ...window.__puts }));
+  await page.click('.tab[data-p="pShots"]'); await page.waitForTimeout(400);
+  ok('已上傳的那張沒有 ✎（只有新拍的那張有）',
+     (await page.locator('.thumb .edit').count()) === 1,
+     String(await page.locator('.thumb .edit').count()));
+  await page.click('.thumb .edit'); await page.waitForTimeout(400);
+  await page.selectOption('#edItem', '逆變器'); await page.waitForTimeout(150);
+  await page.click('#btnEdSave');
+  await page.waitForFunction(() => !document.getElementById('edit').classList.contains('on'),
+    null, { timeout: 15000 });
+  await page.waitForTimeout(400);
+  const a2 = await page.evaluate(() => ({ ...window.__puts }));
+  ok('重蓋浮水印仍然要寫 photos（內容真的變了）', a2.photos > b2.photos,
+     JSON.stringify({ before: b2.photos, after: a2.photos }));
+  /* 改別張不可以把已上傳那張的旗標弄掉。dbPut 會 stripFlags，萬一寫錯成
+     「連 flags 一起清掉」，這條會紅。 */
+  ok('改完別張之後，已上傳那張的旗標還在',
+     (await page.evaluate((i) => window.__pv._uploadedFlag(i), id)) === true);
+
+  ok('沒有 pageerror', errors.length === 0, errors.slice(0, 3).join(' | '));
+  await ctx.close();
+}
+
+console.log('\n── 10. 舊照片（旗標還在記錄裡）要照樣認得 ──');
+{
+  /* 搬 store 不可以把已經拍好的照片弄成「沒傳過」——那會害使用者重傳一輪，
+     而且看不出哪些是重複的。
+
+     舊記錄的 uploaded 寫在照片記錄裡面。這裡刻意不做「搬移寫入」：
+     要把舊記錄改寫成新格式，就得把整筆（含 blob）重寫一次，正是這次要
+     消滅的動作。所以改成「讀的時候當備援」——舊資料一個位元組都不動。 */
+  const { ctx, page, errors } = await open();
+
+  // 直接塞一筆舊格式的記錄：uploaded 在照片記錄裡，flags 裡什麼都沒有
+  const id = await page.evaluate(async () => {
+    const db = await new Promise((res, rej) => {
+      const q = indexedDB.open('pvshoot');
+      q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error);
+    });
+    const blob = await new Promise(r => {
+      const c = document.createElement('canvas'); c.width = c.height = 8;
+      const x = c.getContext('2d'); x.fillStyle = '#123'; x.fillRect(0, 0, 8, 8);
+      c.toBlob(r, 'image/jpeg', 0.8);
+    });
+    return await new Promise((res, rej) => {
+      const t = db.transaction('photos', 'readwrite');
+      const r = t.objectStore('photos').add({
+        item: '模組', area: '舊案場', work: '例行維護保養',
+        time: new Date().toISOString(), blob: blob, uploaded: true });
+      r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+    });
+  });
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.waitForTimeout(2200);
+  await page.waitForFunction(() => !document.getElementById('shutter').disabled, null, { timeout: 15000 });
+  await page.evaluate(() => window.__pv._setRotSkip(true));
+
+  const seen = await page.evaluate((i) => {
+    const p = window.__pv.photos.filter(x => x.id === i)[0];
+    return p ? { found: true, uploaded: p.uploaded, area: p.area } : { found: false };
+  }, id);
+  console.log('     舊記錄讀回來：' + JSON.stringify(seen));
+  ok('舊記錄讀得到', seen.found === true, JSON.stringify(seen));
+  ok('舊記錄仍然算已上傳（不會害使用者重傳）', seen.uploaded === true,
+     JSON.stringify(seen));
+  ok('沒有 pageerror', errors.length === 0, errors.slice(0, 3).join(' | '));
+  await ctx.close();
+}
+
+console.log('\n── 11. 刪照片要把旗標一起刪掉 ──');
+{
+  /* id 是 autoIncrement，刪掉之後新照片不會馬上重用同一個 id，但留著孤兒
+     旗標沒有好處，而且萬一將來改了 id 配法，新照片會莫名變成「已上傳」。 */
+  const { ctx, page, errors } = await open();
+  await shootAt(page, '甲案場', '例行維護保養', '模組');
+  const id = await page.evaluate(() => window.__pv.photos[0].id);
+  await page.evaluate((i) => window.__pv._markUploaded(i), id);
+  await page.waitForTimeout(500);
+
+  const before = await page.evaluate((i) => window.__pv._uploadedFlag(i), id);
+  ok('旗標寫進去了', before === true, String(before));
+
+  await page.evaluate(async (i) => { await window.__pv._delPhotos([i]); }, id);
+  await page.waitForTimeout(600);
+
+  const after = await page.evaluate((i) => window.__pv._uploadedFlag(i), id);
+  console.log(`     刪除前 ${before}　刪除後 ${after}`);
+  ok('刪照片之後旗標也不見了', after === false, String(after));
+  ok('沒有 pageerror', errors.length === 0, errors.slice(0, 3).join(' | '));
+  await ctx.close();
+}
+
 console.log('\n════════════════════════');
 console.log(`  通過 ${pass} / 失敗 ${fail}`);
 console.log('════════════════════════');
