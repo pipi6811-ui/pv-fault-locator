@@ -1377,7 +1377,20 @@ function dbOpen(){
     if(DB) return res(DB);
     // v2 新增：samples（邊拍邊學的訓練樣本）、kv（訓練好的辨識資料與設定）
     // v3 新增：shared（從 NAS 抓回來、同仁貢獻的樣本）
-    var rq=indexedDB.open("pvshoot",3);
+    /* v4 新增：flags（每張照片會變動的旗標，目前只有 uploaded）
+
+       為什麼要獨立一個 store：照片記錄裡有幾 MB 的 blob，而 IndexedDB 沒有
+       「只改一個欄位」這種寫法——put 就是整筆重寫。所以以前為了記一個布林值
+       `p.uploaded=true`，會把整張照片重寫一次。
+
+       WebKit Bug 240216：blob 存進 IndexedDB、頁面重載、再用同一個 key 存回去
+       之後，size 看起來正常但讀不出內容。使用者 2026-12-09 就踩到了——改照片
+       時跳 An error occured reading the Blob argument to createImageBitmap。
+       https://bugs.webkit.org/show_bug.cgi?id=240216
+
+       旗標搬出來之後，照片記錄只在「內容真的變了」時才寫：拍照當下（add）、
+       以及重蓋浮水印（put 一顆全新的 blob）。那兩次是必要的。 */
+    var rq=indexedDB.open("pvshoot",4);
     rq.onupgradeneeded=function(){
       var db=rq.result;
       if(!db.objectStoreNames.contains("photos"))
@@ -1388,6 +1401,19 @@ function dbOpen(){
         db.createObjectStore("kv",{keyPath:"k"});
       if(!db.objectStoreNames.contains("shared"))
         db.createObjectStore("shared",{keyPath:"id",autoIncrement:true});
+      if(!db.objectStoreNames.contains("flags"))
+        db.createObjectStore("flags",{keyPath:"id"});
+      /* 這裡刻意不把舊記錄搬成新格式。搬移＝把每一筆（含 blob）重寫一次，
+         正好是這次要消滅的動作，而且要在 upgrade 當下對著一堆可能已經
+         半壞的 blob 動手。改成讀的時候當備援（見 dbAll），舊資料一個
+         位元組都不用動。 */
+    };
+    /* 升版本的時候，另一個還開著的分頁會擋住升級，而且是安靜地擋住——
+       rq 兩個 handler 都不會觸發，整個 App 停在載入中，看起來像當掉。
+       v3→v4 是第一次有人可能遇到，所以把它講出來。 */
+    rq.onblocked=function(){
+      rej(new Error("資料庫要升級，但這個網站還有別的分頁開著。"+
+                    "把其他分頁關掉再重新整理。"));
     };
     rq.onsuccess=function(){ DB=rq.result; res(DB); };
     rq.onerror=function(){ rej(rq.error); };
@@ -1411,19 +1437,69 @@ function dbAdd(rec){
     });
   });
 }
-function dbAll(){
-  return tx("readonly").then(function(st){
-    return new Promise(function(res,rej){
-      var r=st.getAll();
-      r.onsuccess=function(){ res((r.result||[]).sort(function(a,b){return b.id-a.id;})); };
-      r.onerror=function(){ rej(r.error); };
+/* ── 旗標（flags store）──
+   每張照片會變動的狀態放這裡，不要塞回照片記錄裡。原因見 dbOpen 的註解：
+   照片記錄一寫就是連 blob 整筆重寫，而那正是 Safari 弄壞 blob 的條件。 */
+function flagAll(){
+  return store("flags","readonly").then(function(st){ return req(st.getAll()); })
+    .then(function(a){
+      var m={};
+      (a||[]).forEach(function(f){ m[f.id]=f; });
+      return m;
+    }).catch(function(){ return {}; });
+}
+function flagSet(id,patch){
+  return store("flags","readwrite").then(function(st){
+    return req(st.get(id)).then(function(cur){
+      var rec=cur||{id:id};
+      Object.keys(patch).forEach(function(k){ rec[k]=patch[k]; });
+      return req(st.put(rec));
     });
+  });
+}
+function flagDel(ids){
+  return store("flags","readwrite").then(function(st){
+    return Promise.all(ids.map(function(id){
+      return new Promise(function(res){
+        var r=st.delete(id); r.onsuccess=function(){res();}; r.onerror=function(){res();};
+      });
+    }));
+  }).catch(function(){});
+}
+/* 寫進 photos 之前把 uploaded 拿掉：它現在住在 flags，留在這裡會變成
+   兩份真相。回傳淺複本，呼叫端記憶體裡那個物件不動（畫面還在用它）。 */
+function stripFlags(rec){
+  var out={};
+  Object.keys(rec).forEach(function(k){ if(k!=="uploaded") out[k]=rec[k]; });
+  return out;
+}
+function dbAll(){
+  return Promise.all([
+    tx("readonly").then(function(st){
+      return new Promise(function(res,rej){
+        var r=st.getAll();
+        r.onsuccess=function(){ res((r.result||[]).sort(function(a,b){return b.id-a.id;})); };
+        r.onerror=function(){ rej(r.error); };
+      });
+    }),
+    flagAll()
+  ]).then(function(a){
+    var list=a[0], flags=a[1];
+    list.forEach(function(p){
+      var f=flags[p.id];
+      /* 有旗標就用旗標；沒有的話退回照片記錄裡的舊欄位。
+         v4 之前的照片把 uploaded 寫在記錄裡，而我們刻意不去改寫它們
+         （改寫＝重寫 blob＝回到這次要修的 bug），所以這裡讀得懂兩種格式。
+         漏掉這段備援的話，舊照片會全部變成「沒傳過」，使用者會重傳一輪。 */
+      p.uploaded=f?!!f.uploaded:!!p.uploaded;
+    });
+    return list;
   });
 }
 function dbPut(rec){
   return tx("readwrite").then(function(st){
     return new Promise(function(res,rej){
-      var r=st.put(rec);
+      var r=st.put(stripFlags(rec));
       r.onsuccess=function(){ res(); }; r.onerror=function(){ rej(r.error); };
     });
   });
@@ -1433,7 +1509,12 @@ function dbDel(ids){
     return Promise.all(ids.map(function(id){
       return new Promise(function(res){ var r=st.delete(id); r.onsuccess=function(){res();}; r.onerror=function(){res();}; });
     }));
-  });
+  }).then(function(){ return flagDel(ids); });   // 別留孤兒旗標
+}
+/* 標成已上傳。只寫 flags，photos 一個位元組都不碰——這整件事的重點。 */
+function markUploaded(p){
+  p.uploaded=true;
+  return flagSet(p.id,{uploaded:true});
 }
 
 /* 訓練樣本與訓練成果分開存：刪照片不會刪掉學過的東西 */
@@ -4882,7 +4963,7 @@ function uploadSelected(){
       chain=chain.then(function(){
         setNote($("actState"),"<b>上傳中 "+(i+1)+" / "+todo.length+"</b>　"+p.item);
         return synoUpload(sid,p).then(function(){
-          okN++; p.uploaded=true; return dbPut(p);
+          okN++; return markUploaded(p);
         }).catch(function(err){
           failN++; if(!firstErr) firstErr=errHtml(err);
         });
@@ -5487,7 +5568,7 @@ Array.prototype.forEach.call(document.querySelectorAll(".tab"),function(t){
 });
 
 /* ═══════════ 離線快取 ═══════════ */
-var APP_VERSION="2026-12-09f";
+var APP_VERSION="2026-12-12a";
 $("ver").textContent="版本 "+APP_VERSION;
 
 function initSW(){
@@ -5763,8 +5844,13 @@ window.__pv={
   _markUploaded:function(id){
     var p=photos.filter(function(x){return x.id===id;})[0];
     if(!p) return Promise.resolve();
-    p.uploaded=true; return dbPut(p).then(refreshPhotos);
+    return markUploaded(p).then(refreshPhotos);
   },
+  // 直接問 flags store，繞過記憶體——測試要看的是真的寫進去了沒有
+  _uploadedFlag:function(id){
+    return flagAll().then(function(m){ return !!(m[id]&&m[id].uploaded); });
+  },
+  _delPhotos:function(ids){ return dbDel(ids).then(refreshPhotos); },
   get _editing(){ return edId; },
   _rotBlocked:rotBlocked, _renderRotGate:renderRotGate,
   get _rotSkip(){ return rotSkip; }, _setRotSkip:function(v){ rotSkip=!!v; renderRotGate(); },
