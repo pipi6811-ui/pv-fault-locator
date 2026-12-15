@@ -165,7 +165,17 @@
 
   /* ── 破片定位 ──
      詢問視窗、串併圖、拍攝引導。全都疊在最上層，現場一次只專心做一件事。 */
-  .ovl{position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.82);
+  /* 疊層順序（改之前先看這裡）：
+       .dgm  60   描圖全螢幕
+       .rot  70   直式遮罩
+       .tabs 71   分頁列——要蓋過直式遮罩，不然使用者會被鎖在拍照頁
+       .ovl  80   對話框，必須在最上面
+
+     .ovl 本來是 50，被 .tabs 的 71 壓在底下。單張修改的卡片矮，沒伸到
+     分頁列那一帶所以看不出來；批次修改五個欄位比較高，頂部就被分頁列
+     蓋住——點下去按到的是「設定」，不是對話框裡的東西。
+     對話框是當下唯一該能互動的東西，本來就該在最上層。 */
+  .ovl{position:fixed;inset:0;z-index:80;background:rgba(0,0,0,.82);
     display:none;place-items:center;padding:16px;}
   .ovl.on{display:grid;}
   /* 底色用 --panel。先前寫的是 --paper，但那個變數從來沒定義過，
@@ -178,9 +188,27 @@
   .ed-prev{border:2px solid var(--line);border-radius:9px;overflow:hidden;
     margin-bottom:12px;background:#000;}
   .ed-prev img{width:100%;display:block;max-height:34vh;object-fit:contain;}
-  #edit select{width:100%;font-family:var(--sans);font-size:15px;font-weight:600;
+  #edit select,#bedit select{width:100%;font-family:var(--sans);font-size:15px;font-weight:600;
     padding:10px;border:2px solid var(--line);border-radius:9px;background:#fff;
     color:var(--ink);}
+  /* ── 批次修改 ── */
+  #bedit .ovl-card{max-height:calc(100dvh - 24px);overflow-y:auto;}
+  /* 勾選框就是這一欄的標題，整條都能點（戴手套按得到）。
+     勾了才會送出這一欄，所以它比欄位本身還重要，做得大一點。 */
+  .bed-use{display:flex;align-items:center;gap:8px;min-height:34px;
+    cursor:pointer;user-select:none;-webkit-user-select:none;}
+  .bed-use input{width:22px;height:22px;accent-color:var(--ink);margin:0;flex:none;}
+  .bed-use span{font-family:var(--mono);font-size:12px;font-weight:700;
+    letter-spacing:.08em;color:var(--ink);}
+  /* 沒勾的欄位要一眼看出「這欄不會動」，不然使用者會以為打了字就會生效 */
+  #bedit input:disabled,#bedit select:disabled{opacity:.42;background:var(--line);}
+  @media (orientation:landscape) and (max-height:600px){
+    #bedit .ovl-card{max-width:920px;padding:12px;}
+    #bedit .ovl-card h3{font-size:16px;margin-bottom:6px;}
+    #bedit .field{margin-bottom:8px;}
+    #bedit .field .hint{display:none;}
+    .bed-use{min-height:28px;}
+  }
   @media (orientation:landscape) and (max-height:600px){
     /* 橫拍：左圖右欄位，不然按鈕會被推到畫面外 */
     #edit .ovl-card{max-width:920px;padding:12px;}
@@ -638,6 +666,9 @@
         <div class="btnrow">
           <button class="b1" id="btnUpload" type="button">上傳到 NAS</button>
           <button class="b2" id="btnShare" type="button">存到相簿</button>
+        </div>
+        <div class="btnrow">
+          <button class="b2" id="btnBatchEdit" type="button">批次修改</button>
         </div>
         <div class="btnrow">
           <button class="b2 b-sm b-danger" id="btnDel" type="button">刪除選取的照片</button>
@@ -1223,6 +1254,48 @@
     <p class="hint">四樣都會重蓋在照片上。<b>維運區域、維運內容、日期</b>還決定
       上傳到哪個資料夾（區域_內容_民國年日期）。<br>
       重蓋會把照片重新壓一次，改越多次畫質會慢慢變差一點點。</p>
+  </div>
+</div>
+
+<!-- 批次修改。
+     跟單張修改最大的差別是「只改勾起來的那幾欄」：一次選 20 張，它們原本的
+     檢查項目本來就不一樣，沒勾的欄位必須各自維持原值，不能被壓成同一個。
+     所以每一欄前面都有一個勾選框，沒勾就不送。 -->
+<div class="ovl" id="bedit">
+  <div class="ovl-card">
+    <h3>批次修改</h3>
+    <div class="note" id="bedWho"></div>
+    <div class="ed-fields">
+      <div class="field">
+        <label class="bed-use"><input type="checkbox" id="bedUseDate"><span>拍攝日期</span></label>
+        <input id="bedDate" type="date" disabled>
+        <p class="hint">每張的時分秒各自沿用原本拍的那一刻。</p>
+      </div>
+      <div class="field">
+        <label class="bed-use"><input type="checkbox" id="bedUseArea"><span>維運區域</span></label>
+        <input id="bedArea" type="text" list="areaList" autocomplete="off" disabled>
+      </div>
+      <div class="field">
+        <label class="bed-use"><input type="checkbox" id="bedUseWork"><span>維運內容</span></label>
+        <input id="bedWork" type="text" list="workList" autocomplete="off" disabled>
+      </div>
+      <div class="field">
+        <label class="bed-use"><input type="checkbox" id="bedUseItem"><span>檢查項目</span></label>
+        <select id="bedItem" disabled></select>
+      </div>
+      <div class="field">
+        <label class="bed-use"><input type="checkbox" id="bedUseNote"><span>備註</span></label>
+        <input id="bedNote" type="text" maxlength="120" placeholder="留空＝把備註清掉" disabled>
+      </div>
+    </div>
+    <div class="note hidden" id="bedState"></div>
+    <div class="btnrow">
+      <button class="b1" id="btnBedSave" type="button" disabled>套用並重蓋浮水印</button>
+      <button class="b2" id="btnBedCancel" type="button">取消</button>
+    </div>
+    <p class="hint">只有<b>勾起來</b>的欄位會改，沒勾的每張維持原本的值。<br>
+      <b>維運區域、維運內容、日期</b>還決定上傳到哪個資料夾（區域_內容_民國年日期）。<br>
+      每張都要重新壓一次圖，張數多會跑一陣子；改越多次畫質會慢慢變差一點點。</p>
   </div>
 </div>
 
@@ -3037,6 +3110,11 @@ function updateSelInfo(){
   var ids=selIds(), n=ids.length;
   $("selInfo").textContent="已選 "+n+" / 共 "+photos.length;
   $("btnUpload").disabled=!n; $("btnShare").disabled=!n; $("btnDel").disabled=!n;
+  /* 批次修改只算得動的那幾張。把張數寫在鈕上，使用者才知道為什麼選了 12 張
+     卻只會改 9 張——不然看到鈕變灰只會覺得壞掉。 */
+  var able=bedEditable().length;
+  $("btnBatchEdit").disabled=!able;
+  $("btnBatchEdit").textContent=able?"批次修改（"+able+" 張）":"批次修改";
   renderDestNote(photos.filter(function(p){return ids.indexOf(p.id)>=0;}));
 }
 
@@ -3048,6 +3126,19 @@ function updateSelInfo(){
 
    已經上傳過的不給改：NAS 上那份不會跟著變，改了只會讓兩邊對不起來。 */
 var edId=null;
+/* 把日期換成 ymd（yyyy-mm-dd），時分秒沿用原本拍的那一刻。
+   檔名是到秒的，把時間歸零會讓同一天拍的好幾張撞檔名、互相覆蓋。
+   單張改和批次改共用這一支：日期算式散成兩份，遲早會有一邊被改到走樣。
+   回傳 ISO 字串；日期不合法回傳 null。 */
+function withDate(iso,ymd){
+  var parts=String(ymd).split("-");
+  if(parts.length!==3) return null;
+  var when=new Date(new Date(iso).getTime());
+  if(isNaN(when.getTime())) return null;
+  when.setFullYear(+parts[0],+parts[1]-1,+parts[2]);
+  if(isNaN(when.getTime())) return null;
+  return when.toISOString();
+}
 function edFmtDateInput(d){
   var p=function(n){return (n<10?"0":"")+n;};
   return d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate());
@@ -3095,17 +3186,13 @@ function saveEdit(){
   if(!/^\d{4}-\d{2}-\d{2}$/.test(d)){
     setNote($("edState"),"<b>日期沒填好。</b>","warn"); return Promise.resolve();
   }
-  /* 只換年月日，時分秒沿用原本拍的那一刻——檔名是到秒的，
-     把時間歸零會讓同一天拍的好幾張撞檔名，互相覆蓋。 */
-  var old=new Date(p.time), parts=d.split("-");
-  var when=new Date(old.getTime());
-  when.setFullYear(+parts[0],+parts[1]-1,+parts[2]);
-  if(isNaN(when.getTime())){
+  var when=withDate(p.time,d);
+  if(!when){
     setNote($("edState"),"<b>日期不合法。</b>","warn"); return Promise.resolve();
   }
   var next={item:$("edItem").value,note:$("edNote").value.trim(),
             area:$("edArea").value.trim(),work:$("edWork").value.trim(),
-            time:when.toISOString()};
+            time:when};
   $("btnEdSave").disabled=true;
   setNote($("edState"),"<b>重蓋浮水印中…</b>");
   return restamp(p,next).then(function(r){
@@ -3124,6 +3211,140 @@ function saveEdit(){
   }).catch(function(err){
     setNote($("edState"),"<b>改不了：</b>"+errHtml(err),"bad");
     $("btnEdSave").disabled=false;
+  });
+}
+
+/* ═══════════ 批次修改 ═══════════
+   選一批照片，一次改掉同一件事。真實情境：整輪巡檢拍完才發現案場選錯，
+   或是整批都該算「Q4定檢」卻留著上一次的維運內容。
+
+   設計上只有一條規則重要：**只改勾起來的欄位**。一次選 20 張，它們的檢查
+   項目本來就各不相同，沒勾的欄位必須各自維持原值。要是把沒填的欄位當成
+   「清空」或「設成同一個」，使用者會在不知不覺中把 20 張的項目全壓成一個，
+   而且浮水印已經燒進像素，發現時沒得還原。
+
+   能改的條件跟單張一樣（沒上傳、不是破片／定位照）。不能改的直接跳過並
+   講出來，不要默默少改幾張。 */
+var bedBusy=false;
+var BED_KEYS=["Date","Area","Work","Item","Note"];
+function bedEditable(){
+  var ids=selIds();
+  return photos.filter(function(p){
+    return ids.indexOf(p.id)>=0&&!p.uploaded&&!p.dest&&!p.brkId;
+  });
+}
+function bedUsed(k){ return !!$("bedUse"+k).checked; }
+function bedSync(){
+  var any=false;
+  BED_KEYS.forEach(function(k){
+    var on=bedUsed(k);
+    $("bed"+k).disabled=!on;
+    if(on) any=true;
+  });
+  $("btnBedSave").disabled=bedBusy||!any||!bedEditable().length;
+}
+/* 全部一樣就把那個值帶出來；不一樣就留空並說「多張不同」。
+   帶一個隨便挑的值出來會讓人以為那是現況，按下去就全改成它了。 */
+function bedCommon(list,get){
+  if(!list.length) return null;
+  var v=get(list[0])||"";
+  for(var i=1;i<list.length;i++) if((get(list[i])||"")!==v) return null;
+  return v;
+}
+function openBatchEdit(){
+  var able=bedEditable(), all=selIds().length;
+  if(!able.length) return;
+  BED_KEYS.forEach(function(k){ $("bedUse"+k).checked=false; });
+
+  var skipped=all-able.length;
+  setNote($("bedWho"),"會改 <b>"+able.length+"</b> 張。"+
+    (skipped?"選取的 "+all+" 張裡有 "+skipped+" 張不能改（已上傳，或是破片／定位照），會跳過。"
+            :"選取的都可以改。"));
+
+  renderAreaList(); renderWorkList();
+
+  var day=bedCommon(able,function(p){ return edFmtDateInput(new Date(p.time)); });
+  $("bedDate").value=day||edFmtDateInput(new Date(able[0].time));
+  var area=bedCommon(able,function(p){ return p.area; });
+  $("bedArea").value=area||""; $("bedArea").placeholder=area===null?"多張不同":"";
+  var work=bedCommon(able,function(p){ return p.work; });
+  $("bedWork").value=work||""; $("bedWork").placeholder=work===null?"多張不同":"";
+  var note=bedCommon(able,function(p){ return p.note; });
+  $("bedNote").value=note||"";
+
+  /* 選單要含現有清單＋這批照片自己的項目。少了後者的話，舊清單留下來的
+     項目會從選單消失，使用者一勾「檢查項目」就被默默改成別的。 */
+  var sel=$("bedItem"); sel.innerHTML="";
+  var list=curItems().slice();
+  able.forEach(function(p){ if(p.item&&list.indexOf(p.item)<0) list.push(p.item); });
+  var item=bedCommon(able,function(p){ return p.item; });
+  list.forEach(function(n){
+    var o=document.createElement("option");
+    o.value=n; o.textContent=n; if(n===item) o.selected=true;
+    sel.appendChild(o);
+  });
+
+  $("bedState").classList.add("hidden");
+  bedBusy=false; bedSync();
+  $("bedit").classList.add("on");
+}
+function closeBatchEdit(){ $("bedit").classList.remove("on"); }
+function saveBatchEdit(){
+  if(bedBusy) return Promise.resolve();
+  var able=bedEditable();
+  if(!able.length) return Promise.resolve();
+  var use={};
+  BED_KEYS.forEach(function(k){ use[k]=bedUsed(k); });
+  if(!BED_KEYS.some(function(k){ return use[k]; })){
+    setNote($("bedState"),"<b>還沒勾要改哪一欄。</b>","warn"); return Promise.resolve();
+  }
+  var day=$("bedDate").value;
+  if(use.Date&&!/^\d{4}-\d{2}-\d{2}$/.test(day)){
+    setNote($("bedState"),"<b>日期沒填好。</b>","warn"); return Promise.resolve();
+  }
+  var nArea=$("bedArea").value.trim(), nWork=$("bedWork").value.trim();
+  var nItem=$("bedItem").value, nNote=$("bedNote").value.trim();
+
+  bedBusy=true; $("btnBedSave").disabled=true;
+  var okN=0, bad=[], total=able.length;
+  var chain=Promise.resolve();
+  able.forEach(function(p,i){
+    chain=chain.then(function(){
+      setNote($("bedState"),"<b>重蓋中 "+(i+1)+" / "+total+"</b>　"+esc(p.item||""));
+      /* 一張一張做，不要 Promise.all。每張都要把整張照片解碼進 canvas，
+         手機上同時開十幾張會直接被系統收掉。 */
+      var when=use.Date?withDate(p.time,day):p.time;
+      if(!when) return Promise.reject(new Error("日期不合法"));
+      var next={item:use.Item?nItem:p.item,
+                note:use.Note?nNote:(p.note||""),
+                area:use.Area?nArea:(p.area||""),
+                work:use.Work?nWork:(p.work||""),
+                time:when};
+      return restamp(p,next).then(function(r){
+        p.blob=r.blob; p.box=r.box;
+        p.item=next.item; p.time=next.time;
+        p.area=next.area; p.work=next.work;
+        if(next.note) p.note=next.note; else delete p.note;
+        if(urlCache[p.id]){ URL.revokeObjectURL(urlCache[p.id]); delete urlCache[p.id]; }
+        return dbPut(p);
+      }).then(function(){ okN++; })
+        .catch(function(e){ bad.push({item:p.item||"",why:errText(e)}); });
+    });
+  });
+  return chain.then(function(){
+    // 在這裡打的新案場／新內容也要記起來，下次才跳得出來
+    if(use.Area&&nArea) rememberArea(nArea);
+    if(use.Work&&nWork) rememberWork(nWork);
+    return refreshPhotos();
+  }).then(function(){
+    bedBusy=false;
+    if(!bad.length){ closeBatchEdit(); return; }
+    /* 有改失敗的就留在對話框裡講清楚是哪幾張。關掉只說「好了」的話，
+       使用者會以為整批都改好，帶著幾張沒改到的照片去上傳。 */
+    setNote($("bedState"),"<b>改好 "+okN+" 張，"+bad.length+" 張沒改到。</b><br>"+
+      bad.slice(0,5).map(function(b){ return esc(b.item)+"："+esc(b.why); }).join("<br>")+
+      (bad.length>5?"<br>…還有 "+(bad.length-5)+" 張":""),"bad");
+    bedSync();
   });
 }
 /* 選到跨案場的照片時，先把要傳去哪講出來。
@@ -4669,6 +4890,12 @@ $("btnDgmOk").addEventListener("click",confirmMark);
 $("btnBrkSave").addEventListener("click",brkFinish);
 $("btnEdSave").addEventListener("click",saveEdit);
 $("btnEdCancel").addEventListener("click",closeEdit);
+$("btnBatchEdit").addEventListener("click",openBatchEdit);
+$("btnBedSave").addEventListener("click",saveBatchEdit);
+$("btnBedCancel").addEventListener("click",closeBatchEdit);
+BED_KEYS.forEach(function(k){
+  $("bedUse"+k).addEventListener("change",bedSync);
+});
 $("btnRotSkip").addEventListener("click",function(){
   // 只記在記憶體：重開 App 又會回到預設的「要橫式」
   rotSkip=true; renderRotGate();
@@ -5568,7 +5795,7 @@ Array.prototype.forEach.call(document.querySelectorAll(".tab"),function(t){
 });
 
 /* ═══════════ 離線快取 ═══════════ */
-var APP_VERSION="2026-12-12a";
+var APP_VERSION="2026-12-15a";
 $("ver").textContent="版本 "+APP_VERSION;
 
 function initSW(){
@@ -5841,6 +6068,13 @@ window.__pv={
   _knownWorks:knownWorks, _rememberWork:rememberWork, _pruneWorks:pruneWorks,
   _workInUse:workInUse,
   _openEdit:openEdit, _closeEdit:closeEdit, _saveEdit:saveEdit, _restamp:restamp,
+  _withDate:withDate,
+  _openBatchEdit:openBatchEdit, _closeBatchEdit:closeBatchEdit,
+  _saveBatchEdit:saveBatchEdit,
+  _bedEditable:function(){ return bedEditable().map(function(p){ return p.id; }); },
+  _select:function(ids){
+    selected={}; (ids||[]).forEach(function(i){ selected[i]=true; }); renderGrid();
+  },
   _markUploaded:function(id){
     var p=photos.filter(function(x){return x.id===id;})[0];
     if(!p) return Promise.resolve();

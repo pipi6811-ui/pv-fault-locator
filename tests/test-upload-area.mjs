@@ -459,6 +459,247 @@ console.log('\n── 11. 刪照片要把旗標一起刪掉 ──');
   await ctx.close();
 }
 
+console.log('\n── 12. 批次修改：只動勾起來的欄位 ──');
+{
+  /* 這一節守的是批次修改唯一重要的規則。
+
+     一次選 20 張，它們的檢查項目本來就各不相同。沒勾的欄位要是被當成
+     「清空」或「設成同一個」，使用者會在不知不覺中把整批壓成一個值，
+     而浮水印已經燒進像素，發現時沒得還原。
+
+     所以這裡拍三張不同項目的照片，只勾「維運內容」，然後確認：
+     維運內容三張都變了，檢查項目三張都沒變。 */
+  const { ctx, page, errors } = await open();
+  await shootAt(page, '甲案場', '例行維護保養', '模組');
+  await shootAt(page, '甲案場', '例行維護保養', '逆變器');
+  await shootAt(page, '甲案場', '例行維護保養', '線槽');
+
+  await page.click('.tab[data-p="pShots"]'); await page.waitForTimeout(400);
+  const ids = await page.evaluate(() => window.__pv.photos.map(p => p.id));
+  ok('拍了三張', ids.length === 3, String(ids.length));
+  const before = await page.evaluate(() => window.__pv.photos.map(
+    p => ({ id: p.id, item: p.item, work: p.work, time: p.time })));
+
+  await page.evaluate((v) => window.__pv._select(v), ids);
+  await page.waitForTimeout(200);
+  ok('批次修改鈕寫出張數', (await page.textContent('#btnBatchEdit')).indexOf('3') >= 0,
+     await page.textContent('#btnBatchEdit'));
+
+  await page.evaluate(() => window.__pv._openBatchEdit());
+  await page.waitForTimeout(300);
+  ok('對話框打開了', await page.isVisible('#bedit'));
+  /* 分頁列（.tabs）的 z-index 是 71，為了蓋過直式遮罩；但它連帶也壓過了
+     對話框（.ovl 本來是 50）。單張修改的卡片矮，沒伸到分頁列那一帶所以
+     沒人發現；批次修改五個欄位比較高，點到那一帶會按到「設定」。
+     對話框打開時，整個畫面都該是對話框的。 */
+  const overTabs = await page.evaluate(() => {
+    const t = document.querySelector('.tabs').getBoundingClientRect();
+    const e = document.elementFromPoint(t.left + t.width / 2, t.top + t.height / 2);
+    return { hit: e ? (e.id || e.className || e.tagName) : 'none',
+             inDialog: !!(e && e.closest('#bedit')) };
+  });
+  console.log('     分頁列那一帶點到：' + JSON.stringify(overTabs));
+  ok('對話框蓋得過分頁列（不然會按到設定）', overTabs.inDialog === true,
+     JSON.stringify(overTabs));
+  ok('沒勾之前存檔鈕是鎖的', await page.isDisabled('#btnBedSave'));
+  ok('沒勾的欄位也是鎖的', await page.isDisabled('#bedWork'));
+  /* 項目不一樣時不可以隨便挑一個帶出來——帶了使用者會以為那是現況。
+     這裡三張項目都不同，所以選單不該預選任何一張的項目當「共同值」。 */
+  ok('三張項目不同時，備註欄留空', (await page.inputValue('#bedNote')) === '');
+
+  await page.check('#bedUseWork'); await page.waitForTimeout(200);
+  ok('勾了就解鎖欄位', !(await page.isDisabled('#bedWork')));
+  ok('勾了就解鎖存檔鈕', !(await page.isDisabled('#btnBedSave')));
+  ok('沒勾的那一欄還是鎖的', await page.isDisabled('#bedItem'));
+
+  await page.fill('#bedWork', 'Q4定檢');
+  await page.click('#btnBedSave');
+  await page.waitForFunction(() => !document.getElementById('bedit').classList.contains('on'),
+    null, { timeout: 30000 });
+  await page.waitForTimeout(500);
+
+  const after = await page.evaluate(() => window.__pv.photos.map(
+    p => ({ id: p.id, item: p.item, work: p.work, time: p.time })));
+  console.log('     改後：' + JSON.stringify(after.map(p => [p.item, p.work])));
+
+  ok('三張的維運內容都改了',
+     after.every(p => p.work === 'Q4定檢'), JSON.stringify(after.map(p => p.work)));
+  /* 這是整節的重點：沒勾的欄位，每張維持自己原本的值。 */
+  ok('沒勾的檢查項目，每張都維持原值',
+     after.every(p => p.item === before.filter(b => b.id === p.id)[0].item),
+     JSON.stringify({ before: before.map(b => b.item), after: after.map(a => a.item) }));
+  ok('沒勾的日期也沒被動到',
+     after.every(p => p.time === before.filter(b => b.id === p.id)[0].time),
+     JSON.stringify({ before: before.map(b => b.time), after: after.map(a => a.time) }));
+  ok('沒有 pageerror', errors.length === 0, errors.slice(0, 3).join(' | '));
+  await ctx.close();
+}
+
+console.log('\n── 13. 批次改日期：各張保留自己的時分秒 ──');
+{
+  /* 檔名是到秒的。批次改日期若把時分秒歸零，同一天拍的好幾張會撞檔名、
+     上傳時互相覆蓋——而且是安靜地覆蓋，使用者只會發現照片少了幾張。 */
+  const { ctx, page, errors } = await open();
+  await shootAt(page, '甲案場', '例行維護保養', '模組');
+  await page.waitForTimeout(1100);          // 讓兩張的秒數不一樣
+  await shootAt(page, '甲案場', '例行維護保養', '逆變器');
+
+  await page.click('.tab[data-p="pShots"]'); await page.waitForTimeout(400);
+  const ids = await page.evaluate(() => window.__pv.photos.map(p => p.id));
+  const hms = (t) => new Date(t).toISOString().slice(11, 19);
+  const before = await page.evaluate(() => window.__pv.photos.map(
+    p => ({ id: p.id, time: p.time })));
+  ok('兩張的時分秒本來就不一樣',
+     hms(before[0].time) !== hms(before[1].time),
+     JSON.stringify(before.map(b => b.time)));
+
+  await page.evaluate((v) => window.__pv._select(v), ids);
+  await page.evaluate(() => window.__pv._openBatchEdit());
+  await page.waitForTimeout(300);
+  await page.check('#bedUseDate'); await page.waitForTimeout(150);
+  await page.fill('#bedDate', '2026-11-03');
+  await page.click('#btnBedSave');
+  await page.waitForFunction(() => !document.getElementById('bedit').classList.contains('on'),
+    null, { timeout: 30000 });
+  await page.waitForTimeout(500);
+
+  const after = await page.evaluate(() => window.__pv.photos.map(
+    p => ({ id: p.id, time: p.time })));
+  console.log('     ' + JSON.stringify({ before: before.map(b => b.time), after: after.map(a => a.time) }));
+
+  ok('兩張的日期都換成 11/03',
+     after.every(p => new Date(p.time).getFullYear() === 2026
+       && new Date(p.time).getMonth() === 10 && new Date(p.time).getDate() === 3),
+     JSON.stringify(after.map(a => a.time)));
+  ok('各張的時分秒照舊（不然檔名會撞）',
+     after.every(p => hms(p.time) === hms(before.filter(b => b.id === p.id)[0].time)),
+     JSON.stringify({ before: before.map(b => hms(b.time)), after: after.map(a => hms(a.time)) }));
+  ok('沒有 pageerror', errors.length === 0, errors.slice(0, 3).join(' | '));
+  await ctx.close();
+}
+
+console.log('\n── 14. 批次修改不可以碰已上傳的照片 ──');
+{
+  /* NAS 上那一份不會跟著變。改了只會讓兩邊對不起來，而且使用者不會發現，
+     因為 App 這邊看起來是對的。單張修改本來就擋（✎ 只給沒上傳的），
+     批次這條路是新開的，得自己擋。 */
+  const { ctx, page, errors } = await open();
+  await shootAt(page, '甲案場', '例行維護保養', '模組');
+  await shootAt(page, '甲案場', '例行維護保養', '逆變器');
+  const ids = await page.evaluate(() => window.__pv.photos.map(p => p.id));
+  // 把其中一張標成已上傳
+  await page.evaluate((i) => window.__pv._markUploaded(i), ids[0]);
+  await page.waitForTimeout(500);
+
+  await page.click('.tab[data-p="pShots"]'); await page.waitForTimeout(400);
+  await page.evaluate((v) => window.__pv._select(v), ids);
+  await page.waitForTimeout(200);
+
+  const able = await page.evaluate(() => window.__pv._bedEditable());
+  console.log(`     選了 ${ids.length} 張，可改 ${able.length} 張`);
+  ok('已上傳的那張不算在可改範圍', able.length === 1 && able[0] === ids[1],
+     JSON.stringify({ able, uploaded: ids[0] }));
+  ok('鈕上寫的是可改的張數（1 張）',
+     (await page.textContent('#btnBatchEdit')).indexOf('1') >= 0,
+     await page.textContent('#btnBatchEdit'));
+
+  await page.evaluate(() => window.__pv._openBatchEdit());
+  await page.waitForTimeout(300);
+  const who = await page.textContent('#bedWho');
+  console.log('     ' + who.trim());
+  ok('有講出會跳過幾張', /跳過/.test(who), who);
+
+  const before = await page.evaluate(() => window.__pv.photos.map(
+    p => ({ id: p.id, item: p.item })));
+  await page.check('#bedUseItem'); await page.waitForTimeout(150);
+  await page.selectOption('#bedItem', '線槽');
+  await page.click('#btnBedSave');
+  await page.waitForFunction(() => !document.getElementById('bedit').classList.contains('on'),
+    null, { timeout: 30000 });
+  await page.waitForTimeout(500);
+
+  const after = await page.evaluate(() => window.__pv.photos.map(
+    p => ({ id: p.id, item: p.item, uploaded: p.uploaded })));
+  const up = after.filter(p => p.id === ids[0])[0];
+  const free = after.filter(p => p.id === ids[1])[0];
+  console.log('     ' + JSON.stringify(after.map(p => [p.item, !!p.uploaded])));
+  ok('已上傳那張的項目沒被動到',
+     up.item === before.filter(b => b.id === ids[0])[0].item, JSON.stringify(up));
+  ok('沒上傳那張有改到', free.item === '線槽', JSON.stringify(free));
+  ok('沒有 pageerror', errors.length === 0, errors.slice(0, 3).join(' | '));
+  await ctx.close();
+}
+
+console.log('\n── 15. 批次修改：浮水印要真的重蓋，失敗要講出來 ──');
+{
+  /* 只改記錄不改像素的話，照片上還是舊的值，而驗收的人看的是照片。
+     後半段驗的是部分失敗：關掉對話框只說「好了」，使用者會帶著沒改到的
+     照片去上傳。 */
+  const { ctx, page, errors } = await open();
+  await shootAt(page, '甲案場', '例行維護保養', '模組');
+  const id = await page.evaluate(() => window.__pv.photos[0].id);
+  const sumBefore = await page.evaluate(async (pid) => {
+    const p = window.__pv.photos.filter(x => x.id === pid)[0];
+    const im = await createImageBitmap(p.blob);
+    const cv = document.createElement('canvas');
+    cv.width = im.width; cv.height = im.height;
+    cv.getContext('2d').drawImage(im, 0, 0);
+    const d = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data;
+    let s = 0; for (let i = 0; i < d.length; i += 997) s += d[i];
+    return s;
+  }, id);
+
+  await page.click('.tab[data-p="pShots"]'); await page.waitForTimeout(400);
+  await page.evaluate((v) => window.__pv._select(v), [id]);
+  await page.evaluate(() => window.__pv._openBatchEdit());
+  await page.waitForTimeout(300);
+  await page.check('#bedUseArea'); await page.waitForTimeout(150);
+  await page.fill('#bedArea', '乙案場');
+  await page.click('#btnBedSave');
+  await page.waitForFunction(() => !document.getElementById('bedit').classList.contains('on'),
+    null, { timeout: 30000 });
+  await page.waitForTimeout(500);
+
+  const sumAfter = await page.evaluate(async (pid) => {
+    const p = window.__pv.photos.filter(x => x.id === pid)[0];
+    const im = await createImageBitmap(p.blob);
+    const cv = document.createElement('canvas');
+    cv.width = im.width; cv.height = im.height;
+    cv.getContext('2d').drawImage(im, 0, 0);
+    const d = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data;
+    let s = 0; for (let i = 0; i < d.length; i += 997) s += d[i];
+    return s;
+  }, id);
+  ok('浮水印真的重蓋了（像素變了）', sumAfter !== sumBefore,
+     JSON.stringify({ before: sumBefore, after: sumAfter }));
+  ok('記錄也跟著改', (await page.evaluate(() => window.__pv.photos[0].area)) === '乙案場');
+
+  // 部分失敗：讓重蓋一定壞掉，確認不會假裝成功
+  await page.evaluate(() => {
+    window.__realCIB2 = window.createImageBitmap;
+    window.createImageBitmap = () => Promise.reject(new Error('測試故意弄壞'));
+    const I = Image;
+    window.Image = function () { const im = new I(); setTimeout(() => im.onerror && im.onerror(), 0); return im; };
+  });
+  await page.evaluate((v) => window.__pv._select(v), [id]);
+  await page.evaluate(() => window.__pv._openBatchEdit());
+  await page.waitForTimeout(300);
+  await page.check('#bedUseArea'); await page.waitForTimeout(150);
+  await page.fill('#bedArea', '丙案場');
+  await page.click('#btnBedSave');
+  await page.waitForTimeout(3000);
+
+  const stillOpen = await page.isVisible('#bedit');
+  const msg = (await page.textContent('#bedState')).trim();
+  console.log('     失敗訊息：' + msg.slice(0, 80));
+  ok('改不成時對話框不會關掉', stillOpen === true, String(stillOpen));
+  ok('有講出幾張沒改到', /沒改到/.test(msg), msg.slice(0, 80));
+  ok('記錄沒有被改成沒蓋成的值',
+     (await page.evaluate(() => window.__pv.photos[0].area)) === '乙案場',
+     await page.evaluate(() => window.__pv.photos[0].area));
+  await ctx.close();
+}
+
 console.log('\n════════════════════════');
 console.log(`  通過 ${pass} / 失敗 ${fail}`);
 console.log('════════════════════════');
